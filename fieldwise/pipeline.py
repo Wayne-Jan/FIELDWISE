@@ -1,9 +1,10 @@
 """Direct entry point for running FieldWise on any pixel-level dataset.
 
 Bring a pixel table (one row per pixel with case_id, year, field, stage, pred, target) and a matching pixel feature or
-embedding matrix [N_pixels, D]. Everything runs through the exact same engines as the manuscript (retrieval, RPT,
-calibration, forward strength selection and the optional decision layer) with strict temporal legality: target year T
-only ever uses labelled reference cases from earlier years.
+embedding matrix [N_pixels, D]. By default, reference retrieval uses field-mean embeddings (unless case_features is
+supplied) and runs RPT, affine calibration and forward strength selection using earlier-year cases whose labels are
+available by the decision time; environmental offset G and foundation-model readouts rhat (enabling the decision layer)
+are optional caller-supplied inputs.
 """
 from dataclasses import dataclass
 

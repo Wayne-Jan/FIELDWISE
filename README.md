@@ -9,18 +9,17 @@ pixel-level dataset**, (2) the full Base training and Earth-observation pipeline
 and **whole-season** training), and (3) the **explainability and decision-value diagnostics** (`fieldwise.explain`)
 accompanying the FieldWise manuscript (in preparation).
 
-![Fig. 1 of the manuscript](docs/images/figure1.png)
+![Example of FieldWise two-scale correction](docs/images/figure1.png)
 
-*Fig. 1 of the manuscript: Conceptual overview of FieldWise two-scale post-hoc correction of a preharvest yield map
-(wheat, Argentina, 2023, τ2). The base forecast uses satellite and weather observations up to the cutoff; reference
-fields contribute residuals only if their harvest labels were available by the forecast date.*
+*Two-scale correction of a wheat yield map from Argentina (2023, τ2). The base forecast uses satellite and weather
+observations up to the cutoff. Reference fields contribute residuals once their yield maps become available.*
 
 ## How it works
 
-![Fig. 4 of the manuscript](docs/images/figure4.png)
+![FieldWise workflow diagram](docs/images/figure4.png)
 
-*Fig. 4 of the manuscript: FieldWise workflow on an illustrative wheat field-season from YieldSAT (Miranda et al., 2026)
-at the third in-season decision τ3 (Argentina, 2023-11-10, Transformer Base, truncated-season training). Clock icons mark
+*FieldWise workflow on an illustrative wheat field-season from YieldSAT (Miranda et al., 2026) at the third
+in-season decision τ3 (Argentina, 2023-11-10, Transformer Base, truncated-season training). Clock icons mark
 components fitted on earlier seasons.*
 
 FieldWise adds two scale-separated corrections to any pixel-level Base prediction:
@@ -37,7 +36,7 @@ Every component is fitted only on earlier seasons whose harvest labels are alrea
 | B | Timing and label-availability schedule: observations end at the cutoff; earlier-season yield labels are assumed available 30 days after harvest | `fieldwise/schedule.py`, `fieldwise/selection.py` |
 | C | Within-field correction (RPT): reference-field retrieval, learned pixel matching, 15 m smoothing (S15) | `fieldwise/retrieval.py`, `fieldwise/rpt.py` |
 | D | Field-wide offset: environmental (G) and calibration (Cal) offsets, foundation-model readouts and shrinkage–reweighting decision layer | `environment.py`, `calibration.py`, `readout.py`, `decision.py` |
-| E | Final pixel-level prediction: `Base + β·S15 + u` (vs. `Correction only = Base + β·S15 + c`) | `fieldwise/pipeline.py`, `fieldwise/tutorial/infer.py` |
+| E | Final pixel-level prediction: `Base + β·S15 + u` (vs. `Correction only = Base + β·S15 + c`, the unrevised field-wide offset; distinct from RPT only, `Base + β·S15`) | `fieldwise/pipeline.py`, `fieldwise/tutorial/infer.py` |
 
 ## Use directly with your own pixel-level data
 
@@ -69,31 +68,37 @@ print(res.pixels[["case_id", "pred_base", "within_field", "field_offset", "pred_
 print("Selected strengths per year:", res.choices)
 ```
 
-> **Usage notes & temporal-legality guarantee:**
-> - **One crop per call:** `correct_pixels` retrieves reference fields across all rows in `pixels` within each stage, so datasets with multiple crops should call `correct_pixels` separately per crop.
-> - **Explicit timestamps:** Pass actual `decision_ms` and `label_ms` columns whenever available; if omitted, the API falls back to synthetic year-based timestamps (mid-year decision, end-of-year label).
-> - **No target-year leakage:** Target year `T` only ever uses labelled reference fields from years `< T` whose harvest labels are available by the decision time (enforced by `fieldwise/selection.py` and verified by `tests/test_pipeline.py` and `tests/test_leakage.py`).
+> **Using the direct API**
+> - By default, `correct_pixels` retrieves fields by mean embedding and runs RPT and affine calibration.
+>   Without `rhat`, `pred_fieldwise` equals `pred_correction_only` and retains the proposed offset.
+>   The full tutorial uses optical, weather, soil and terrain descriptors and computes both `G` and `rhat`.
+> - Run one crop per call. Pass actual `decision_ms` and `label_ms` whenever available.
+>   Missing timestamp columns default to a midyear decision and year-end label availability.
+>   [Retrieval](fieldwise/retrieval.py) uses earlier years with labels available by each decision.
 
 ## Explainability and decision diagnostics
 
 `fieldwise/explain/` provides building blocks for the scale decomposition, explanation fidelity tests and
-decision-value diagnostics in manuscript Sections 4.4–4.7 and Figs. 7–12 (descriptor matrices are supplied by the
-caller):
+decision-value diagnostics accompanying the manuscript (descriptor matrices are supplied by the caller):
 
-| Manuscript analysis | What it tests | Module / functions |
+| Analysis | What it tests | Module / functions |
 |---|---|---|
-| Spatial-scale error layers & sequential increments (Fig. 7, Table 1) | Additive decomposition of MSE into within-field, remaining between-field and group-shared bias layers; sequential and component contributions | `fieldwise/explain/errors.py` (`Layers`, `correction_states`, `correction_contributions`) |
-| Spatial fidelity: edge contrast & slope (Fig. 8) | Boundary-distance contrast error (10–20 m vs. ≥ 40 m) and within-field response slope with cluster bootstrap | `fieldwise/explain/spatial.py` (`boundary_distance`, `edge_contrast`, `response_slope`, `cluster_weights`) |
-| Within-field mechanism & reconstruction (Fig. 9) | Pixel-matching shuffle ablation, LEACE concept erasure with matched random controls, and ridge reconstruction from caller-supplied descriptors (R² and retained benefit) | `fieldwise/explain/spatial.py` (`shuffle_residuals`, `reconstruct_ridge`, `retained_benefit`), `fieldwise/explain/erasure.py` (`fit_erasers`, `leace`) |
-| Direct field-mean correction (Fig. 10) | Direct application of field-mean residual estimates before the decision layer, predictive skill and supplementary readout increments | `fieldwise/explain/decisions.py` (`readout_skill`, `loss_change`), `fieldwise/explain/increments.py` (`fit_blocks`) |
-| Field-specific residual pairing (Fig. 11) | Within-country–year–stage permutation of field-mean residual estimates to test own-field pairing value | `fieldwise/explain/decisions.py` (`permuted_readouts`, `permutation_groups`, `permutation_losses`) |
-| Decision-layer accuracy & severe-harm risk (Fig. 12, Table 2) | Revising the field-wide offset vs. *Correction only*, severe-harm rate (> 1.1 × Base MSE) and fixed-fraction baselines | `fieldwise/explain/decisions.py` (`layer_offsets`, `fraction_losses`, `loss_change`) |
+| Spatial-scale error layers & sequential increments | Additive decomposition of MSE into within-field, remaining between-field and group-shared bias layers; sequential and component contributions | `fieldwise/explain/errors.py` (`Layers`, `correction_states`, `correction_contributions`) |
+| Spatial fidelity: edge contrast & slope | Boundary-distance contrast error (10–20 m vs. ≥ 40 m) and within-field response slope with cluster bootstrap | `fieldwise/explain/spatial.py` (`boundary_distance`, `edge_contrast`, `response_slope`, `cluster_weights`) |
+| Within-field mechanism & reconstruction | Pixel-matching shuffle ablation, LEACE concept erasure with matched random controls, and ridge reconstruction from caller-supplied descriptors (R² and retained benefit) | `fieldwise/explain/spatial.py` (`shuffle_residuals`, `reconstruct_ridge`, `retained_benefit`), `fieldwise/explain/erasure.py` (`fit_erasers`, `leace`) |
+| Direct field-mean correction | Direct application of field-mean residual estimates before the decision layer, predictive skill and supplementary readout increments | `fieldwise/explain/decisions.py` (`readout_skill`, `loss_change`), `fieldwise/explain/increments.py` (`fit_blocks`) |
+| Field-specific residual pairing | Within-country–year–stage permutation of field-mean residual estimates to test own-field pairing value | `fieldwise/explain/decisions.py` (`permuted_readouts`, `permutation_groups`, `permutation_losses`) |
+| Decision-layer accuracy & severe-harm risk | Revising the field-wide offset vs. *Correction only* (unrevised offset), severe-harm rate (> 1.1 × Base MSE) and fixed-fraction baselines | `fieldwise/explain/decisions.py` (`layer_offsets`, `fraction_losses`, `loss_change`) |
 | Per-pixel attribution & supplementary erasure | Exact additive breakdown of served predictions and supplementary field-wide readout erasure | `fieldwise/explain/inference.py`, `fieldwise/explain/erasure.py` (`readout_erasure`) |
 
 ## Quick start (end-to-end tutorial)
 
-Needs Docker and an NVIDIA GPU with the NVIDIA Container Toolkit. The demo inputs are seven seasons (2019/20–2025/26) of
-10 areas near Tainan, Taiwan; the last season is the new one. The three steps take about 3.5 minutes on one NVIDIA TITAN RTX.
+The tutorial uses public Earth observation data for 10 areas near Tainan, Taiwan, over seven seasons
+(2019/20–2025/26). It generates synthetic yields and holds out the last season for evaluation.
+This example demonstrates the workflow. Reproducing the study requires the separate YieldSAT data.
+
+The tutorial requires Docker, an NVIDIA GPU and the NVIDIA Container Toolkit. The three steps take about
+3.5 minutes on one NVIDIA TITAN RTX.
 
 ```bash
 git clone https://github.com/Wayne-Jan/FIELDWISE.git && cd FIELDWISE
@@ -108,7 +113,7 @@ mkdir -p out
 RUN="docker run --rm --init --gpus all -v $PWD/fieldwise_tainan_demo_v1:/data:ro -v $PWD/out:/out fieldwise"
 SEASONS="/data/2019 /data/2020 /data/2021 /data/2022 /data/2023 /data/2024 /data/2025"
 
-# 1. fit: Base (--strategy truncated by default, matching the manuscript; or whole), RPT database and corrections
+# 1. fit: Base (--strategy truncated by default; or whole), RPT database and corrections
 $RUN python -m fieldwise.tutorial.run --seasons $SEASONS --target 2026 --out /out/run --strategy truncated --seeds 42 --epochs 3
 # 2. serve the new season from the saved model and database, without its yields and without refitting
 $RUN python -m fieldwise.tutorial.infer --model /out/run/model --database /out/run/rpt_database --season /data/2025 --out /out/new
@@ -116,12 +121,22 @@ $RUN python -m fieldwise.tutorial.infer --model /out/run/model --database /out/r
 $RUN python docs/tutorial_figures.py --run /out/run --infer /out/new --season /data/2025 --stage tau2 --out /out/figures
 ```
 
-![The new season predicted without labels](docs/images/inference.png)
+![Example label-free inference output](docs/images/inference.png)
 
-The new season predicted without its yields (shown here for the full tutorial collection of about 120 areas; the quick
-start draws its 10). `out/run` holds the fitted model and the RPT database, `out/new` the new season per pixel and field
-([files](docs/INPUTS.md#12-tutorial-files)). The manuscript setting is five seeds and 55 epochs
-(`--seeds 42 43 44 45 46 --epochs 55`). Pass your own pixel-level yield maps directly via `--labels my_yields.npz`.
+*An earlier tutorial run shows approximately 120 areas near Tainan. The quick start maps 10.*
+
+Step 2 writes pixel and field predictions to `out/new/`. The quick start uses one seed and up to three
+epochs for Base training. The study used five seeds and up to 55 epochs
+(`--seeds 42 43 44 45 46 --epochs 55`). Pass your own pixel-level yield maps with `--labels my_yields.npz`.
+
+**Upgrading from an earlier tutorial**
+
+Retrieval now divides valid counts by all image slots or weather days from season start to each forecast
+cutoff, including invalid observations. The same denominator applies to each interval within that window.
+
+Rerun step 1 in a fresh output directory using the existing inputs. Use the `model/` and `rpt_database/` folders
+from that run together in step 2. The [version check](docs/INPUTS.md#12-tutorial-files) rejects missing or
+incompatible version metadata. It cannot verify that the two folders came from the same run.
 
 ## Build your own region from Earth Engine
 
@@ -163,9 +178,8 @@ Table formats and the timing rules that keep every fit to information available 
 
 ## Citation, data and licences
 
-- **Paper:** *FieldWise: Two-scale post-hoc residual correction, explanation fidelity, and decision value in preharvest
-  subfield yield forecasting* (manuscript in preparation; full citation will be added upon publication). To cite the
-  software, see `CITATION.cff`.
+- **Paper:** *FieldWise: Two-scale correction of in-season yield maps using historical forecast errors* (manuscript in
+  preparation; full citation will be added upon publication). To cite the software, see `CITATION.cff`.
 - **Data:** the manuscript's experiments use YieldSAT (Miranda et al., 2026), available from DFKI at
   https://yieldsat.github.io/.
 - **Foundation models:** please cite TESSERA (Feng et al., 2026), Galileo (Tseng et al., 2025), OlmoEarth (Herzog et al.,

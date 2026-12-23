@@ -1,4 +1,4 @@
-"""Spatial assessment and within-field mechanism tests (manuscript Section 4.5, Appendix B.2, Figs. 8–9).
+"""Spatial assessment and within-field mechanism tests.
 
 Edge contrast. Distances run from pixel centres to the boundary of the field's service-pixel footprint. A case's contrast
 is the mean over valid pixels 10 <= d < 20 m minus the mean over d >= 40 m, for observed yield or a prediction; its
@@ -7,12 +7,12 @@ contrast error is |contrast(prediction) - contrast(observed)|. Cases need valid 
 Within-field response. Per case, the slope of the prediction on observed yield, Cov(y, prediction) / Var(y), over valid
 pixels; cases without observed variance are left out.
 
-Within-field mechanism tests (Fig. 9). shuffle_residuals() permutes residuals within each reference field to test pixel
+Within-field mechanism tests. shuffle_residuals() permutes residuals within each reference field to test pixel
 matching; reconstruct_ridge() and retained_benefit() project an RPT correction onto named spectral/temporal descriptors
-and compute reconstruction R^2 and retained within-field MSE benefit rho (Appendix B.2, Eq. B.6).
+and compute reconstruction R^2 and retained within-field MSE benefit rho.
 
 Intervals resample whole clusters (fields or coordinate-matched land groups) with all their seasons and decision times,
-and recompute the evaluation weights in every draw (cluster_weights; manuscript uses draws=100_000).
+and recompute the evaluation weights in every draw (cluster_weights).
 """
 import numpy as np
 import pandas as pd
@@ -106,7 +106,7 @@ def weighted(V, x):
 
 
 def shuffle_residuals(r, valid, case, rng):
-    """Permute labelled pixel residuals within each case (manuscript Section 4.5, Fig. 9A pixel-matching ablation).
+    """Permute labelled pixel residuals within each case (pixel-matching ablation).
 
     Preserves every case's residual distribution and field mean while breaking pixel-to-pixel correspondence.
     """
@@ -125,7 +125,7 @@ def shuffle_residuals(r, valid, case, rng):
 
 
 def reconstruct_ridge(X_fit, y_fit, X_eval, alpha=1.0):
-    """Standardised ridge reconstruction of a within-field correction surface from pixel descriptors (Fig. 9C)."""
+    """Standardised ridge reconstruction of a within-field correction surface from pixel descriptors."""
     Xf = np.asarray(X_fit, float)
     yf = np.asarray(y_fit, float)
     Xe = np.asarray(X_eval, float)
@@ -141,7 +141,7 @@ def reconstruct_ridge(X_fit, y_fit, X_eval, alpha=1.0):
 
 
 def retained_benefit(r_centered, s_orig, s_recon, valid, case, weights):
-    """Reconstruction R^2 and retained within-field MSE benefit rho (Appendix B.2, Eq. B.6; Fig. 9C).
+    """Reconstruction R^2 and retained within-field MSE benefit rho.
 
     r_centered: pixel residuals minus their case mean on valid pixels.
     s_orig, s_recon: original and reconstructed within-field corrections (both centred per case).

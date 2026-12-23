@@ -22,12 +22,41 @@ from ..base import data as BD, train as BT, truncation as TR
 from ..readout import b7_features
 from ..schedule import DAY_MS
 from . import model as model_io
+from .descriptors import DESCRIPTOR_VERSION
 from .study import NAMED, Study
 from .synth import generate
 
 STAGES = ('tau1', 'tau2', 'tau3', 'tau4')
+DB_META = 'metadata.json'
 QGROUPS = {'s2': ('q_s2_fixedgdd4__', 'q_s2_asof__'), 'weather': ('q_weather_fixedgdd4__',), 'soil': ('q_soil__',),
            'topo': ('q_topo__',)}
+
+
+def write_descriptor_version(folder):
+    """Record the retrieval descriptor version alongside exported tutorial artifacts."""
+    (Path(folder) / DB_META).write_text(json.dumps({'descriptor_version': DESCRIPTOR_VERSION}, indent=1))
+
+
+def check_descriptor_version(folder, kind='RPT database'):
+    """Fail closed unless folder carries matching descriptor_version metadata."""
+    meta = Path(folder) / DB_META
+    found = None
+    if meta.exists():
+        try:
+            data = json.loads(meta.read_text())
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f'Unreadable {kind} metadata at {meta}; expected descriptor_version={DESCRIPTOR_VERSION!r}. '
+                'Regenerate the model and RPT database in a fresh --out directory with python -m fieldwise.tutorial.run.'
+            ) from exc
+        if isinstance(data, dict):
+            found = data.get('descriptor_version')
+    if found != DESCRIPTOR_VERSION:
+        raise ValueError(
+            f'Incompatible {kind} at {folder}: found descriptor_version={found!r}, '
+            f'expected {DESCRIPTOR_VERSION!r} (legacy full-season descriptors cannot be mixed with season-to-date queries). '
+            'Regenerate the model and RPT database in a fresh --out directory with python -m fieldwise.tutorial.run.'
+        )
 
 
 def rolling_base(S, target_fit, gt_fit, cut, seeds, recipe, device, log, target, save_dir, strategy='truncated'):
@@ -90,6 +119,9 @@ def rolling_base(S, target_fit, gt_fit, cut, seeds, recipe, device, log, target,
 def save_database(folder, bank, B, S, Q, target):
     """RPT database of the labelled history (cases before the target year), self-contained for tutorial.infer: residual
     bank, pixel embeddings and their index, retrieval descriptors, and pixel coordinates."""
+    folder = Path(folder)
+    if (folder / DB_META).exists() or (folder / 'descriptors.parquet').exists():
+        check_descriptor_version(folder, 'RPT database')
     hist = (B.year < target).to_numpy()
     keep = hist[bank.row]
     remap = np.cumsum(hist) - 1
@@ -103,6 +135,7 @@ def save_database(folder, bank, B, S, Q, target):
                       n_pixels=ix.n_pixels.to_numpy())).to_parquet(folder / 'embedding_index.parquet', index=False)
     Q[hist].reset_index().to_parquet(folder / 'descriptors.parquet', index=False)
     np.savez(folder / 'pixels_lonlat.npz', pixel=H.pixel, lon=S.lon[H.pixel], lat=S.lat[H.pixel])
+    write_descriptor_version(folder)
 
 
 def main():
@@ -118,10 +151,14 @@ def main():
     ap.add_argument('--labels', type=Path, help='your yield maps instead of synthetic yields: npz with target [pixels] (t/ha) '
                                                'and gt_valid [pixels], in the pixel order of the seasons given')
     a = ap.parse_args()
+    for sub, kind in (('rpt_database', 'RPT database'), ('model', 'model')):
+        d = a.out / sub
+        if (d / DB_META).exists() or (d / 'descriptors.parquet').exists() or (d / 'config.json').exists():
+            check_descriptor_version(d, kind)
     a.out.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
     rec = dict(seasons=a.seasons, target=a.target, seeds=a.seeds, epochs=a.epochs, strategy=a.strategy, device=a.device,
-               timing={}, labels=str(a.labels) if a.labels else 'synthetic')
+               descriptor_version=DESCRIPTOR_VERSION, timing={}, labels=str(a.labels) if a.labels else 'synthetic')
     S = Study(a.seasons)
     C = S.cases
 
@@ -218,6 +255,7 @@ def main():
     rec['timing']['correction'] = round(time.time() - t0, 1)
     tm = model_io.save(a.out / 'model', a.target, STAGES, S.fm_models, coef[coef.year == a.target], choice[a.target],
                        decision.ALPHAS[alpha[a.target]], env_models.get(a.target), ro_models, rpt_models.get(a.target))
+    write_descriptor_version(a.out / 'model')
     rec['choices'] = {int(T): dict(gamma=v[0], beta=v[1], kappa=v[2], alpha=float(decision.ALPHAS[alpha[T]]),
                                    G_fitted=bool(np.isfinite(G[X.year == T]).any()),
                                    Cal_fitted=bool(np.isfinite(Cal[X.year == T]).any()),

@@ -19,7 +19,7 @@ from .. import bank as fb, decision, environment, readout, retrieval, rpt
 from ..base import data as BD, train as BT
 from ..readout import b7_features
 from . import model as model_io
-from .run import QGROUPS, STAGES
+from .run import QGROUPS, STAGES, check_descriptor_version
 from .study import NAMED, Study
 
 
@@ -32,6 +32,8 @@ def main():
     ap.add_argument('--check', type=Path)
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     a = ap.parse_args()
+    check_descriptor_version(a.model, 'model')
+    check_descriptor_version(a.database, 'RPT database')
     a.out.mkdir(parents=True, exist_ok=True)
     M = model_io.load(a.model)
     cfg = M['config']

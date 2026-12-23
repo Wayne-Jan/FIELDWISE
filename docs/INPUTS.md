@@ -25,8 +25,8 @@ A **case** is one field-season at one decision stage: `tau1`–`tau4` in season 
 
 ## 2. Decision schedule
 
-`fieldwise/schedule.py` builds the times from sowing and harvest dates and daily air temperature (manuscript Section
-3.3.1 and Appendix A.3; rebuilt from the published rules and identical to the study's case table for all 9,843 cases).
+`fieldwise/schedule.py` builds the times from sowing and harvest dates and daily air temperature (using the schedule rules
+below).
 
 - **Thermal clock.** Growing degree days accumulate from the sowing day: GDD = sum of max(T_mean − T_base, 0), where
   T_mean is the mean of the 24 hourly 2 m temperatures of a UTC day. A day with a missing hour is invalid. Threshold k is
@@ -157,6 +157,9 @@ One row per case, numeric columns grouped by prefix (`retrieval.prefix_groups`).
 GDD intervals are the stretches between successive thresholds (`__stage0__` from sowing to threshold 1, `__stage1__` to
 threshold 2, ...). At stage `tau<j>` only intervals 0 to j−1 have been reached; columns of later intervals must be missing.
 Sentinel-2 summaries use scene classes 4, 5 and 7 and valid, non-negative bands, from acquisitions within the window.
+Each `valid_ratio` feature (15 Sentinel-2 ratios across season and intervals, and 4 weather interval ratios) divides its
+valid count by the case's season-to-date window length (`i1 - i0` acquisitions or `w1 - w0` days, including invalid
+slots) and returns `NaN` when that denominator is zero; intervals not yet reached remain `NaN`.
 `fieldwise/tutorial/descriptors.py` builds them from the Base inputs of a collected season; any descriptors that follow the
 window rule can be used instead, grouped by prefix.
 
@@ -207,7 +210,13 @@ What each step writes:
 |---|---|
 | `fieldwise.collect` | Decision times and cases (`<season>/collect/base_inputs/CASES.parquet`), inputs from public products |
 | `fieldwise.collect.encode` | `<season>/encode/`: TESSERA per-pixel embeddings, field means of the four foundation models |
-| `fieldwise.tutorial.run` | `out/run/model/`: Base model, RPT projection, G, K, readouts, strengths and alpha of the new season; `out/run/rpt_database/`: per-pixel residuals, embeddings, field descriptors and coordinates of the earlier seasons; `out/run/pixels.parquet`, `cases.parquet`, `RUN.json`: out-of-sample predictions of every season, per-year choices and the evaluation; synthetic yields when `--labels` is not given |
-| `fieldwise.tutorial.infer` | `out/new/pixels.parquet`: Base, within-field correction S15, Correction only, FieldWise, lon, lat per pixel; `out/new/cases.parquet`, `references.parquet`: G, K, readouts, offsets, reference fields and weights per field |
+| `fieldwise.tutorial.run` | `out/run/model/`: Base model, RPT projection, G, K, readouts, strengths, alpha and `metadata.json` (`descriptor_version`); `out/run/rpt_database/`: per-pixel residuals, embeddings, field descriptors, coordinates and `metadata.json` (`descriptor_version`); `out/run/pixels.parquet`, `cases.parquet`, `RUN.json`: out-of-sample predictions of every season, per-year choices and evaluation; synthetic yields when `--labels` is not given |
+| `fieldwise.tutorial.infer` | `out/new/pixels.parquet`: Base, within-field correction S15, Correction only (`Base + β·S15 + c`, unrevised field-wide offset `c`; distinct from RPT only `Base + β·S15`), FieldWise, lon, lat per pixel; `out/new/cases.parquet`, `references.parquet`: G, K, readouts, offsets, reference fields and weights per field |
 
-The Base architecture and the four foundation models are fixed in this release. Fit one crop at a time.
+The Base architecture and the four foundation models are fixed in this release. Fit one crop at a time. `tutorial.run`
+and `tutorial.infer` check `descriptor_version` (`asof_window_ratio_v1`) in `model/metadata.json` and
+`rpt_database/metadata.json` and reject legacy or mismatched versions. This check verifies only the descriptor version,
+not that the model and database came from the same run, so pair `model/` and `rpt_database/` from a single run;
+regenerate older tutorial outputs into a fresh `--out` directory (`python -m fieldwise.tutorial.run ... --out <fresh_folder>`).
+The Tainan demo uses public Earth-observation inputs and synthetic yields (when `--labels` is omitted) to illustrate the
+pipeline and does not reproduce the YieldSAT research experiments.

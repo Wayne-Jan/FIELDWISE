@@ -1,8 +1,10 @@
-"""Explanations of a FieldWise prediction, exact decompositions of the released linear components.
+"""Explanations of the field-mean component of a FieldWise prediction (exact decompositions of the released linear
+components).
 
-Field offset. FieldWise = Base + u. Correction only would add c = gamma G + kappa Cal; the decision layer replaces c by
-u = (1 - alpha) u_SHRINK + alpha u_F16, where u_SHRINK scales c by clip(rhat / c, 0, 1) and u_F16 is the candidate
-gamma' G + kappa' Cal closest to the readout rhat.
+Field offset. The full pixel-level prediction is FieldWise = Base + beta S15 + u; this module decomposes the field-mean
+component (Base_mean + u, without the within-field RPT term beta S15). Correction only uses the unrevised field-wide
+offset c = gamma G + kappa Cal; the decision layer replaces c by u = (1 - alpha) u_SHRINK + alpha u_F16, where
+u_SHRINK scales c by clip(rhat / c, 0, 1) and u_F16 is the candidate gamma' G + kappa' Cal closest to the readout rhat.
 
 Environmental offset G. G = y_mean + sum_j (z_j - x_mean_j) beta_j over the standardised columns: named summaries and the
 daily-weather lag features. A lag feature of variable v is F_vk = sum_l B_k(l) d_v(l) with d the standardised daily value

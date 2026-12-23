@@ -2,8 +2,9 @@
 
 The formulas are those of the study (field-mean NDVI, NDRE and NDMI of the available season and of each reached
 growing-degree-day interval, weather summaries over the same intervals, soil and terrain statistics; docs/INPUTS.md
-section 8), copied unchanged. A tau case uses the images and days of its own window; the harvest-time case of the
-field-season holds the data. Intervals not reached by the decision are set to missing.
+section 8), using the season-to-date window length (including invalid slots) as the denominator for valid ratios (NaN
+when empty). A tau case uses the images and days of its own window; the harvest-time case of the field-season holds the
+data. Intervals not reached by the decision are set to missing.
 """
 import math
 
@@ -19,6 +20,7 @@ SOIL = [f'{a}_{d}' for a in ('cec', 'cfvo', 'clay', 'nitrogen', 'phh2o', 'sand',
 TERRAIN = ['aspect', 'curvature', 'dem', 'slope', 'twi']
 TBASE = {'corn': 10.0, 'soybean': 10.0, 'wheat': 0.0}
 EPS = 1e-6
+DESCRIPTOR_VERSION = 'asof_window_ratio_v1'
 
 
 def ratio_index(a, b):
@@ -77,7 +79,8 @@ def add_stage_vi_features(row, prefix, vi_ts, stage_ids, valid_time, n_stages):
     for name, series in vi_ts.items():
         valid_series = valid_time & np.isfinite(series)
         row[f'{prefix}__{name}__valid_obs'] = int(np.sum(valid_series))
-        row[f'{prefix}__{name}__valid_ratio'] = float(np.mean(valid_series)) if len(valid_series) else float('nan')
+        row[f'{prefix}__{name}__valid_ratio'] = (float(np.sum(valid_series) / np.sum(valid_time))
+                                                 if np.any(valid_time) else float('nan'))
         summarize_vector(f'{prefix}__{name}__season', series[valid_series], row)
         row[f'{prefix}__{name}__peak_timestep'] = (int(np.nanargmax(np.where(valid_series, series, np.nan)))
                                                    if np.any(valid_series) else -1)
@@ -87,7 +90,7 @@ def add_stage_vi_features(row, prefix, vi_ts, stage_ids, valid_time, n_stages):
             sp = f'{prefix}__stage{stage}__{name}'
             summarize_vector(sp, values, row)
             row[f'{sp}__valid_obs'] = int(np.sum(mask))
-            row[f'{sp}__valid_ratio'] = float(np.mean(mask)) if len(mask) else float('nan')
+            row[f'{sp}__valid_ratio'] = float(np.sum(mask) / np.sum(valid_time)) if np.any(valid_time) else float('nan')
             if np.sum(mask) >= 2:
                 idx = np.flatnonzero(mask)
                 row[f'{sp}__slope'] = finite_or_nan((series[idx[-1]] - series[idx[0]]) / max(1, idx[-1] - idx[0]))
@@ -132,7 +135,7 @@ def add_weather_stage_features(row, prefix, weather, weather_dates, stage_ids, v
         mask = vw & (stage_ids == stage)
         sp = f'{prefix}__stage{stage}'
         row[f'{sp}__valid_days'] = int(np.sum(mask))
-        row[f'{sp}__valid_ratio'] = float(np.mean(mask)) if len(mask) else float('nan')
+        row[f'{sp}__valid_ratio'] = float(np.sum(mask) / np.sum(valid)) if np.any(valid) else float('nan')
         for name, values in variables.items():
             summarize_vector(f'{sp}__{name}', values[mask], row)
         row[f'{sp}__gdd_sum'] = finite_or_nan(np.nansum(gdd[mask])) if np.any(mask) else float('nan')

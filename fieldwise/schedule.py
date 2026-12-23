@@ -1,4 +1,4 @@
-"""Decision times, observation windows and label availability (manuscript Section 3.3.1, Appendix A.3).
+"""Decision times, observation windows and label availability (manuscript Section 3.3.1 and Table A.3).
 
 Rebuilt from the published rules; the thermal-clock core follows the authors' clock audit and is checked against the case
 tables of the study.
