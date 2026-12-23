@@ -9,6 +9,11 @@ pixel-level dataset**, (2) the full Base training and Earth-observation pipeline
 and **whole-season** training), and (3) the **explainability and decision-value diagnostics** (`fieldwise.explain`)
 accompanying the FieldWise manuscript (in preparation).
 
+**Looking for the study data?** [Request YieldSAT from DFKI](https://forms.office.com/e/VzgL85A3x8)
+or visit the [official YieldSAT project](https://yieldsat.github.io/) and select **Dataset**.
+Choose **Flexible Format** for the original per-field files. The public [Tainan tutorial](#quick-start-end-to-end-tutorial)
+uses synthetic yields and requires no access to YieldSAT.
+
 ![Example of FieldWise two-scale correction](docs/images/figure1.png)
 
 *Two-scale correction of a wheat yield map from Argentina (2023, τ2). The base forecast uses satellite and weather
@@ -180,8 +185,9 @@ Table formats and the timing rules that keep every fit to information available 
 
 - **Paper:** *FieldWise: Two-scale correction of in-season yield maps using historical forecast errors* (manuscript in
   preparation; full citation will be added upon publication). To cite the software, see `CITATION.cff`.
-- **Data:** the manuscript's experiments use YieldSAT (Miranda et al., 2026), available from DFKI at
-  https://yieldsat.github.io/.
+- **Data:** the study uses [YieldSAT](https://yieldsat.github.io/) (Miranda et al., 2026).
+  [Apply for access through the official request form](https://forms.office.com/e/VzgL85A3x8).
+  DFKI manages access. Obtain the original field records and yield maps directly from the provider.
 - **Foundation models:** please cite TESSERA (Feng et al., 2026), Galileo (Tseng et al., 2025), OlmoEarth (Herzog et al.,
   2026) and Presto (Tseng et al., 2023) when you use the encoders; each keeps its own licence
   ([versions and licences](docs/FOUNDATION_MODELS.md#versions-and-licences)).
