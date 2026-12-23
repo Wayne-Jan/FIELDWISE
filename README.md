@@ -11,8 +11,13 @@ accompanying the FieldWise manuscript (in preparation).
 
 **Looking for the study data?** [Request YieldSAT from DFKI](https://forms.office.com/e/VzgL85A3x8)
 or visit the [official YieldSAT project](https://yieldsat.github.io/) and select **Dataset**.
-Choose **Flexible Format** for the original per-field files. The public [Tainan tutorial](#quick-start-end-to-end-tutorial)
-uses synthetic yields and requires no access to YieldSAT.
+Choose **Flexible Format** for the original per-field files.
+
+| What you have | Where to start |
+|---|---|
+| YieldSAT Flexible Format | [Unzip and run a local CPU example](docs/YIELDSAT.md) using your own copy of the data |
+| No YieldSAT access | [Try the full training and inference tutorial](#quick-start-end-to-end-tutorial) with public satellite data and synthetic yields |
+| Pixel predictions and features | [Run the Python API](docs/INPUTS.md) on your own fields |
 
 ![Example of FieldWise two-scale correction](docs/images/figure1.png)
 
@@ -95,6 +100,19 @@ decision-value diagnostics accompanying the manuscript (descriptor matrices are 
 | Field-specific residual pairing | Within-country–year–stage permutation of field-mean residual estimates to test own-field pairing value | `fieldwise/explain/decisions.py` (`permuted_readouts`, `permutation_groups`, `permutation_losses`) |
 | Decision-layer accuracy & severe-harm risk | Revising the field-wide offset vs. *Correction only* (unrevised offset), severe-harm rate (> 1.1 × Base MSE) and fixed-fraction baselines | `fieldwise/explain/decisions.py` (`layer_offsets`, `fraction_losses`, `loss_change`) |
 | Per-pixel attribution & supplementary erasure | Exact additive breakdown of served predictions and supplementary field-wide readout erasure | `fieldwise/explain/inference.py`, `fieldwise/explain/erasure.py` (`readout_erasure`) |
+
+## Quick start with YieldSAT (introductory example)
+
+Extract the **Flexible Format** archive into `Raw/` in this repository, so that `Raw/Germany/` contains the
+field-season folders. With Docker Compose, run the following command from the repository root.
+
+```bash
+docker compose -f compose.yieldsat.yaml run --rm --build yieldsat
+```
+
+Open `preview.png` inside the new folder under `out/yieldsat/`. The example runs the FieldWise pixel API with
+a simple optical baseline and earlier yield maps. It requires no GPU or Earth Engine account. Reproducing the
+paper requires additional observations, model weights and training. See the [input layout, outputs and limits](docs/YIELDSAT.md).
 
 ## Quick start (end-to-end tutorial)
 

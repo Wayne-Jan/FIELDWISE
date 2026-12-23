@@ -1,0 +1,4 @@
+**
+!requirements.txt
+!fieldwise/
+!fieldwise/**/*.py

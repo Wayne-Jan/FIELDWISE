@@ -1,0 +1,17 @@
+services:
+  yieldsat:
+    build:
+      context: .
+      dockerfile: Dockerfile.yieldsat
+    network_mode: none
+    init: true
+    environment:
+      GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+    volumes:
+      - type: bind
+        source: ${YIELDSAT_RAW:-./Raw}
+        target: /raw
+        read_only: true
+        bind:
+          create_host_path: false
+      - ${FIELDWISE_OUTPUT:-./out/yieldsat}:/out
