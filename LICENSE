@@ -19,7 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This licence covers the code of this repository. The fitted parameters in models/ are licensed separately (see
-models/LICENSE). The example inputs in examples/ contain modified Copernicus Sentinel data and other public products
-listed in docs/DATA_COLLECTION.md, under the terms of their providers.
