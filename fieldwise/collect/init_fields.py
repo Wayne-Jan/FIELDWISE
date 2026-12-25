@@ -25,7 +25,7 @@ x1, y0 = x0 + 10 * g['w'], y1 - 10 * g['h']
 lon, lat = Transformer.from_crs(g['crs'], 'EPSG:4326', always_xy=True).transform([x0, x1, x0, x1], [y0, y0, y1, y1])
 g['box'] = [round(min(lon), 5), round(min(lat), 5), round(max(lon), 5), round(max(lat), 5)]
 cfg = dict(crop='corn', year=Y + 1, pre_start=f'{Y - 1}-01-01', weather_start=f'{Y}-01-01', base_start=f'{Y}-07-01',
-           fm_end=f'{Y + 1}-06-01', end=f'{Y + 1}-09-01', grid=g,
+           end=f'{Y + 1}-09-01', grid=g,
            note=f'Season {Y}/{(Y + 1) % 100:02d} (sowing year {Y}). Interval ends are exclusive.')
 F = pd.read_parquet(FD / 'FIELDS.parquet').sort_values('field').reset_index(drop=True)
 if 'sow_day' not in F:                                                       # image-derived proxies, not sowing or harvest

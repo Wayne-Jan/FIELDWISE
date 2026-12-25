@@ -16,11 +16,38 @@ import numpy as np
 import pandas as pd
 
 from .. import weather
+from ..fm import DIM, MODEL, WEIGHTS_SHA256, WINDOWS
 from .descriptors import season_descriptors
 from ..schedule import DAY_MS, LABEL_DELAY_DAYS
 
 NAMED = ('E1_total', 'E1_14d', 'E2_total', 'E2_14d', 'E4_cum_precip', 'E3_theta_last7', 'E3_theta_min', 'lst_day_14',
          'dT_day_14', 'dT_day_seas', 'dT_pos_30', 'lst_night_14')
+
+
+def load_tessera(folder, cases):
+    """Read one season. Resolve the encoder by name even for earlier multi-encoder files."""
+    meta = json.loads((folder / 'ENCODE.json').read_text())
+    model = meta['models'].get(MODEL, {})
+    if model.get('dim') != DIM or model.get('weights_sha256') != WEIGHTS_SHA256:
+        raise ValueError(f'{folder}: missing or incompatible {MODEL} checkpoint')
+    with np.load(folder / 'fm_means.npz') as z:
+        models, ids, means = z['models'].tolist(), z['case_ids'], z['means']
+        if tuple(z['windows']) != WINDOWS or models.count(MODEL) != 1:
+            raise ValueError(f'{folder}: expected one {MODEL} and ordered windows {WINDOWS}')
+        if means.shape != (len(ids), len(WINDOWS), len(models), DIM):
+            raise ValueError(f'{folder}: unexpected embedding dimensions {means.shape}')
+        selected = means[:, :, models.index(MODEL)].copy()
+    index = pd.read_parquet(folder / 'tessera_index.parquet')
+    pixels = np.load(folder / 'tessera_pixels.npy', mmap_mode='r')
+    if (not cases.case_id.is_unique or not pd.Index(ids).is_unique or
+            not np.array_equal(index.case_id, ids) or set(ids) != set(cases.case_id)):
+        raise ValueError(f'{folder}: inconsistent or duplicate TESSERA case IDs')
+    counts = cases.set_index('case_id').loc[ids, 'n_pix'].to_numpy()
+    if (not np.array_equal(index.n_pixels, counts) or
+            not np.array_equal(index.row_start, np.cumsum(counts) - counts) or
+            pixels.shape != (counts.sum(), DIM)):
+        raise ValueError(f'{folder}: TESSERA pixel rows do not align with case grids')
+    return dict(zip(ids, selected)), index, pixels
 
 
 class Season:
@@ -90,12 +117,11 @@ class Study:
             fs_off += len(fs)
             E = pd.read_parquet(g / 'E_TAIWAN.parquet').join(pd.read_parquet(g / 'LST_TAIWAN.parquet'))
             named.append(E.reindex(c.case_id)[list(NAMED)])
-            e = s.folder / 'encode'
-            z = np.load(e / 'fm_means.npz')
-            means.update(zip(z['case_ids'], z['means']))
-            self.fm_models = [str(m) for m in z['models']]
-            ix = pd.read_parquet(e / 'tessera_index.parquet')
-            emb.append(np.load(e / 'tessera_pixels.npy'))
+            vectors, ix, pixels = load_tessera(s.folder / 'encode', c)
+            if means.keys() & vectors.keys():
+                raise ValueError('Duplicate case IDs across seasons')
+            means.update(vectors)
+            emb.append(pixels)
             index.append(ix.assign(row_start=ix.row_start + row0))
             row0 += len(emb[-1])
             q.append(season_descriptors(s))
@@ -110,7 +136,7 @@ class Study:
         L = max(d.shape[1] for d in daily)
         self.daily = np.concatenate([np.pad(d, ((0, 0), (0, L - d.shape[1]), (0, 0)), constant_values=np.nan) for d in daily])
         self.named = pd.concat(named)
-        self.fm_means = means
+        self.tessera_means = means
         self.emb = np.concatenate(emb)
         self.emb_index = pd.concat(index, ignore_index=True)
         self.q = pd.concat(q, ignore_index=True).set_index('case_id')

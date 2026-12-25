@@ -11,7 +11,7 @@ t/ha.
 
 | Role | Content | Used by |
 |---|---|---|
-| History | Earlier field-seasons with yield maps: Base predictions, labels and all inputs | Every fit: residual bank, references, RPT, G, K, readouts, strengths, alpha |
+| History | Earlier field-seasons with yield maps: Base predictions, labels and all inputs | Every fit: residual bank, references, RPT, G, K, TESSERA readout, strengths, alpha |
 | Target years and cutoffs | Years to serve and the cutoff of each year and phase (section 3) | Every fit: which history is legal |
 | Queries | Cases to correct: Base predictions and inputs, no labels | Prediction |
 | Evaluation labels | Yield maps of the queries | Evaluation only; never passed to a fit |
@@ -173,11 +173,14 @@ encoder. Smoothing over 15 m uses neighbour lists per case (`geometry` of `rpt.R
 them from pixel-centre longitude and latitude in degrees, converted to local metres; with projected coordinates, build
 the lists directly in metres.
 
-## 10. Field-mean embeddings for readouts
+## 10. Field-mean embeddings for the readout
 
-An array `[cases, windows, models, D]` of field-mean embeddings (`readout.field_means`), windows in this order: the
-calendar year before sowing, the first decision window (`tau1`), and the case's own window (or the full season at
-harvest). A missing window is NaN. Each foundation model has its own readout; FieldWise averages them.
+`fm_means.npz` stores `means` with shape `[cases, 3, 1, 128]`, plus `case_ids`, `windows` and `models`.
+The windows are `pre_sowing_calendar_year`, `tau1` and `own` in that order. The current slot covers the
+forecast window, or the full season at harvest. Missing field means are NaN.
+The loader selects the unique `tessera_nano` column by name, checks the embedding dimension and checkpoint
+in `ENCODE.json`, and verifies the case IDs and pixel counts against `tessera_index.parquet` and the input cases.
+The ridge model consumes `[cases, 3, 128]`. See [TESSERA](FOUNDATION_MODELS.md) for how the two branches use these data.
 
 ## 11. Checks
 
@@ -209,14 +212,12 @@ What each step writes:
 | Step | Output |
 |---|---|
 | `fieldwise.collect` | Decision times and cases (`<season>/collect/base_inputs/CASES.parquet`), inputs from public products |
-| `fieldwise.collect.encode` | `<season>/encode/`: TESSERA per-pixel embeddings, field means of the four foundation models |
-| `fieldwise.tutorial.run` | `out/run/model/`: Base model, RPT projection, G, K, readouts, strengths, alpha and `metadata.json` (`descriptor_version`); `out/run/rpt_database/`: per-pixel residuals, embeddings, field descriptors, coordinates and `metadata.json` (`descriptor_version`); `out/run/pixels.parquet`, `cases.parquet`, `RUN.json`: out-of-sample predictions of every season, per-year choices and evaluation; synthetic yields when `--labels` is not given |
-| `fieldwise.tutorial.infer` | `out/new/pixels.parquet`: Base, within-field correction S15, Correction only (`Base + β·S15 + c`, unrevised field-wide offset `c`; distinct from RPT only `Base + β·S15`), FieldWise, lon, lat per pixel; `out/new/cases.parquet`, `references.parquet`: G, K, readouts, offsets, reference fields and weights per field |
+| `fieldwise.collect.encode` | `<season>/encode/`: TESSERA per-pixel embeddings, TESSERA field means and checkpoint metadata |
+| `fieldwise.tutorial.run` | `out/run/model/`: Base model, RPT projection, G, K, TESSERA readout, strengths, alpha and `metadata.json` (`descriptor_version`); `out/run/rpt_database/`: per-pixel residuals, embeddings, field descriptors, coordinates and `metadata.json` (`descriptor_version`); `out/run/pixels.parquet`, `cases.parquet`, `RUN.json`: out-of-sample predictions of every season, per-year choices and evaluation; synthetic yields when `--labels` is not given |
+| `fieldwise.tutorial.infer` | `out/new/pixels.parquet`: `base`, `s15`, `rpt_only` (Base + β·S15), `correction_only` (RPT only + c), `fieldwise` (RPT only + u), longitude and latitude per pixel; `out/new/cases.parquet`, `references.parquet`: G, K, TESSERA readout, offsets, reference fields and weights per field |
 
-The Base architecture and the four foundation models are fixed in this release. Fit one crop at a time. `tutorial.run`
-and `tutorial.infer` check `descriptor_version` (`asof_window_ratio_v1`) in `model/metadata.json` and
-`rpt_database/metadata.json` and reject legacy or mismatched versions. This check verifies only the descriptor version,
-not that the model and database came from the same run, so pair `model/` and `rpt_database/` from a single run;
-regenerate older tutorial outputs into a fresh `--out` directory (`python -m fieldwise.tutorial.run ... --out <fresh_folder>`).
-The Tainan demo uses public Earth-observation inputs and synthetic yields (when `--labels` is omitted) to illustrate the
-pipeline and does not reproduce the YieldSAT research experiments.
+The tutorial uses the Transformer and TESSERA Nano for one crop at a time. The collection example prepares maize.
+The paper also evaluates the 3D-LSTM. The Tainan example uses public observations and synthetic yields by default.
+Use a fresh `--out` folder when refitting. Pair the model and database from that run. Both `metadata.json` files
+must identify the season-to-date descriptor version (`asof_window_ratio_v1`), encoder and checkpoint.
+These checks verify the input convention. They do not establish that two folders came from the same run.

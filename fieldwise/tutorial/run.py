@@ -21,6 +21,7 @@ from .. import bank as fb, calibration, decision, environment, readout, retrieva
 from ..base import data as BD, train as BT, truncation as TR
 from ..readout import b7_features
 from ..schedule import DAY_MS
+from ..fm import MODEL, WEIGHTS_SHA256
 from . import model as model_io
 from .descriptors import DESCRIPTOR_VERSION
 from .study import NAMED, Study
@@ -34,7 +35,8 @@ QGROUPS = {'s2': ('q_s2_fixedgdd4__', 'q_s2_asof__'), 'weather': ('q_weather_fix
 
 def write_descriptor_version(folder):
     """Record the retrieval descriptor version alongside exported tutorial artifacts."""
-    (Path(folder) / DB_META).write_text(json.dumps({'descriptor_version': DESCRIPTOR_VERSION}, indent=1))
+    (Path(folder) / DB_META).write_text(json.dumps({'descriptor_version': DESCRIPTOR_VERSION, 'encoder': MODEL,
+                                                'weights_sha256': WEIGHTS_SHA256}, indent=1))
 
 
 def check_descriptor_version(folder, kind='RPT database'):
@@ -51,6 +53,8 @@ def check_descriptor_version(folder, kind='RPT database'):
             ) from exc
         if isinstance(data, dict):
             found = data.get('descriptor_version')
+    if found == DESCRIPTOR_VERSION and (data.get('encoder'), data.get('weights_sha256')) != (MODEL, WEIGHTS_SHA256):
+        raise ValueError(f'Incompatible {kind} at {folder}. Refit v8.2 in a fresh --out directory with {MODEL}.')
     if found != DESCRIPTOR_VERSION:
         raise ValueError(
             f'Incompatible {kind} at {folder}: found descriptor_version={found!r}, '
@@ -155,9 +159,11 @@ def main():
         d = a.out / sub
         if (d / DB_META).exists() or (d / 'descriptors.parquet').exists() or (d / 'config.json').exists():
             check_descriptor_version(d, kind)
+        if d.exists() and any(d.iterdir()):
+            ap.error(f'{d} is not empty. Use a fresh --out directory to avoid mixing saved models.')
     a.out.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
-    rec = dict(seasons=a.seasons, target=a.target, seeds=a.seeds, epochs=a.epochs, strategy=a.strategy, device=a.device,
+    rec = dict(encoder=MODEL, seasons=a.seasons, target=a.target, seeds=a.seeds, epochs=a.epochs, strategy=a.strategy, device=a.device,
                descriptor_version=DESCRIPTOR_VERSION, timing={}, labels=str(a.labels) if a.labels else 'synthetic')
     S = Study(a.seasons)
     C = S.cases
@@ -223,7 +229,7 @@ def main():
     SM = pd.concat(sums, ignore_index=True).astype(float).set_index('row').reindex(range(len(B)))
     rec['timing']['rpt'] = round(time.time() - t0, 1)
 
-    # 3. G, K, readouts, strengths and alpha (in-season phase cutoffs)
+    # 3. G, K, TESSERA readout, strengths and alpha (in-season phase cutoffs)
     t0 = time.time()
     m6 = np.column_stack([M.n, M.sr, M.srr] + [SM[k].fillna(0).to_numpy() for k in ('sS', 'srS', 'sSS')]).astype(float)
     X = B.join(M[['rbar', 'mse', 'n', 'sy', 'sp', 'spp', 'syp', 'p_mean', 'p_sd', 'log_n']])
@@ -237,13 +243,9 @@ def main():
     coef = calibration.fit_affine(lab, cutoff=cut, targets=years)
     Cal = calibration.calibration_offset(coef, X.year, X.stage, X.p_mean)
     b7 = b7_features(X.p_mean.to_numpy(), X.p_sd.to_numpy(), X.log_n.to_numpy(), G, Cal)
-    rh, ro_models = [], {}
-    for j, fm in enumerate(S.fm_models):
-        means = np.stack([S.fm_means[c][:, j] for c in X.case_id]).astype(np.float64)
-        r, models = readout.readouts(X, b7, means, np.full(len(X), 2), X.rbar.to_numpy(), cutoff=cut)
-        rh.append(r)
-        ro_models[fm] = {s: m for (s, T), m in models.items() if T == a.target}
-    rhat = readout.mean_readout(np.column_stack(rh))
+    means = np.stack([S.tessera_means[c] for c in X.case_id]).astype(np.float64)
+    rhat, models = readout.readouts(X, b7, means, np.full(len(X), 2), X.rbar.to_numpy(), cutoff=cut)
+    ro_models = {MODEL: {s: m for (s, T), m in models.items() if T == a.target}}
     ok = (X.n > 0).to_numpy()
     choice, _ = strength.select_strengths(lab, m6[ok], G[ok], Cal[ok], cutoff=cut, targets=years)
     gamma, beta, kappa = (X.year.map({T: v[i] for T, v in choice.items()}).to_numpy(float) for i in range(3))
@@ -253,7 +255,7 @@ def main():
     alpha = decision.choose_alpha(X, L, ok, cutoff=cut, targets=years)
     u = U[np.arange(len(X)), X.year.map(alpha).to_numpy()]
     rec['timing']['correction'] = round(time.time() - t0, 1)
-    tm = model_io.save(a.out / 'model', a.target, STAGES, S.fm_models, coef[coef.year == a.target], choice[a.target],
+    tm = model_io.save(a.out / 'model', a.target, STAGES, [MODEL], coef[coef.year == a.target], choice[a.target],
                        decision.ALPHAS[alpha[a.target]], env_models.get(a.target), ro_models, rpt_models.get(a.target))
     write_descriptor_version(a.out / 'model')
     rec['choices'] = {int(T): dict(gamma=v[0], beta=v[1], kappa=v[2], alpha=float(decision.ALPHAS[alpha[T]]),
@@ -270,17 +272,18 @@ def main():
         base = bank.pred[a0:b0].astype(float)
         s = s15.get(i)
         s = np.zeros(len(base)) if s is None else np.asarray(s, float)
+        spatial = base + beta[i] * s.astype(float)
         pix_rows.append(pd.DataFrame(dict(case_id=r.case_id, year=r.year, stage=r.stage, pixel=pix[a0:b0], base=base,
-                                          s15=s, correction_only=base + beta[i] * s + c[i], fieldwise=base + beta[i] * s + u[i],
+                                          s15=s, rpt_only=spatial, correction_only=spatial + c[i], fieldwise=spatial + u[i],
                                           truth=truth[pix[a0:b0]], labelled=gt[pix[a0:b0]])))
     P = pd.concat(pix_rows, ignore_index=True)
     P['lon'], P['lat'] = S.lon[P.pixel], S.lat[P.pixel]
     P.to_parquet(a.out / 'pixels.parquet', index=False)
     lp = P[P.labelled]
-    err = lp.assign(**{k: (lp[k] - lp.truth) ** 2 for k in ('base', 'correction_only', 'fieldwise')})
-    ev = err.groupby(['year', 'case_id']).agg(base=('base', 'mean'), correction_only=('correction_only', 'mean'),
-                                              fieldwise=('fieldwise', 'mean')).reset_index()
-    rec['evaluation_mse_by_year'] = ev.groupby('year')[['base', 'correction_only', 'fieldwise']].mean().round(4).to_dict('index')
+    outputs = ['base', 'rpt_only', 'correction_only', 'fieldwise']
+    err = lp[outputs].sub(lp.truth, axis=0).pow(2)
+    ev = err.groupby([lp.year, lp.case_id]).mean()
+    rec['evaluation_mse_by_year'] = ev.groupby(level='year').mean().round(4).to_dict('index')
     X.assign(G=G, Cal=Cal, rhat=rhat, c=c, u=u, beta=beta).to_parquet(a.out / 'cases.parquet')
     tq = X.index[X.year == a.target]
     refs[refs.query_row.isin(tq)].assign(query=lambda d: X.case_id.to_numpy()[d.query_row],

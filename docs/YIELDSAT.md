@@ -99,10 +99,10 @@ can change the final map. Both adjustments may be zero.
 ## Relation to the paper
 
 The paper used separately collected data, Transformer and 3D-LSTM baselines, Sentinel-1 and Sentinel-2
-embeddings from TESSERA Nano, environmental inputs and four foundation-model readouts. This example uses
+embeddings from TESSERA Nano, environmental inputs and a TESSERA-based ridge readout. This example uses
 the direct API without the environmental and readout branches. It omits the paper's cohort curation,
 multi-stage fitting and seed ensembles. Its scores cannot be compared with the paper's reported results.
-See [data collection](DATA_COLLECTION.md), [foundation models](FOUNDATION_MODELS.md) and
+See [data collection](DATA_COLLECTION.md), [TESSERA](FOUNDATION_MODELS.md) and
 [the full input specification](INPUTS.md) for the additional inputs.
 
 If the command reports a missing mount, point `YIELDSAT_RAW` to an existing folder containing the country

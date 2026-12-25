@@ -38,4 +38,4 @@ def fit_affine(cases, min_years=2, cutoff=None, targets=None):
 def calibration_offset(coef, year, stage, p_mean_service):
     """Cal = a + (b - 1) * mean Base prediction over the service pixels; NaN where no coefficients exist."""
     ab = coef.set_index(['year', 'stage']).reindex(pd.MultiIndex.from_arrays([np.asarray(year), np.asarray(stage)]))
-    return (ab.a + (ab.b - 1) * np.asarray(p_mean_service)).to_numpy()
+    return (ab.a + (ab.b - 1) * np.asarray(p_mean_service)).to_numpy(dtype=np.float64)

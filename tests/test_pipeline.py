@@ -61,12 +61,25 @@ class TestPixelPipeline(unittest.TestCase):
         self.assertEqual(len(res.pixels), len(df))
         np.testing.assert_array_equal(res.pixels['case_id'].to_numpy(), df['case_id'].to_numpy())
         np.testing.assert_allclose(res.pixels['pred_base'].to_numpy(), df['pred'].to_numpy(), atol=1e-6)
+        p = res.pixels
+        np.testing.assert_allclose(p.pred_rpt_only, p.pred_base + p.within_field)
+        np.testing.assert_allclose(p.pred_fieldwise, p.pred_rpt_only + p.field_offset)
+        np.testing.assert_allclose(p.pred_correction_only, p.pred_rpt_only + p.field_offset_corr_only)
         # Final target year (2023) should have finite corrections and lower MSE than Base
         t = res.pixels[res.pixels['year'] == 2023]
         self.assertTrue(np.isfinite(t['pred_fieldwise']).all())
         mse_base = float(np.mean((t['target'] - t['pred_base']) ** 2))
         mse_fw = float(np.mean((t['target'] - t['pred_fieldwise']) ** 2))
         self.assertLess(mse_fw, mse_base)
+
+    def test_bank_only_year_cannot_select_revision_weight(self):
+        df, emb = make_pixel_dataset(years=(2020, 2021), fields_per_year=3)
+        df['target'] = df.pred + .4
+        # Even with a perfect supplied estimate in the first year, no revision was served then.
+        estimates = pd.Series(.4, index=df.case_id.unique())
+        res = fieldwise.correct_pixels(df, emb, k=3, G=estimates, rhat=estimates, device=DEV)
+        self.assertEqual(res.choices[2021]['alpha'], 0.)
+        np.testing.assert_array_equal(res.pixels.loc[df.year == 2020, 'field_offset'], 0.)
 
     def test_strict_temporal_legality_target_year_labels_never_leak(self):
         df, emb = make_pixel_dataset(seed=3)
@@ -80,11 +93,17 @@ class TestPixelPipeline(unittest.TestCase):
         for p in patches:
             p.start()
         try:
-            res_a = fieldwise.correct_pixels(df, emb, k=10, seed=1, device=DEV)
-            res_b = fieldwise.correct_pixels(df_unlabelled, emb, k=10, seed=1, device=DEV)
+            # Exercise optional readouts as well as the default path in the preceding test.
+            ids = df['case_id'].unique()
+            estimates = pd.Series(np.linspace(-.5, .5, len(ids)), index=ids)
+            options = dict(k=10, seed=1, device=DEV, G=estimates * 2, rhat=estimates)
+            res_a = fieldwise.correct_pixels(df, emb, **options)
+            res_b = fieldwise.correct_pixels(df_unlabelled, emb, **options)
         finally:
             for p in patches:
                 p.stop()
+        self.assertEqual(res_a.choices[2023], res_b.choices[2023])
+        self.assertIsNotNone(res_a.choices[2023]['alpha'])
         m = df['year'].to_numpy() == 2023
         np.testing.assert_allclose(res_a.pixels.loc[m, 's15'], res_b.pixels.loc[m, 's15'], atol=0.0)
         np.testing.assert_allclose(res_a.pixels.loc[m, 'pred_fieldwise'], res_b.pixels.loc[m, 'pred_fieldwise'], atol=0.0)

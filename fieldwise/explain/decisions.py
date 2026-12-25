@@ -4,7 +4,7 @@ Fixed fractions. Base + beta S15 + lambda c applies the same fraction lambda of 
 (lambda = 0 keeps RPT only, lambda = 1 is Correction only). Case MSE is quadratic in lambda and exact from per-case sums.
 The historical fallback picks lambda_T from {0, 0.25, 0.5, 0.75, 1} by the earlier evaluation years.
 
-Readout permutation. FM4 readouts are exchanged among the cases of a group (for example year x decision time, or country x
+Readout permutation. TESSERA readouts are exchanged among the cases of a group (for example year x decision time, or country x
 year x decision time); each recipient recomputes its offset from the assigned readout with its own G, K, strengths and
 alpha. Losses and severe-harm indicators are averaged over the permutations.
 

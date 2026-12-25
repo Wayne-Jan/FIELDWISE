@@ -1,6 +1,6 @@
 """Saved FieldWise model of one target year (written by tutorial.run, read by tutorial.infer).
 
-<folder>/config.json      target year, stages, foundation models, calibration (a, b per stage), strengths, alpha
+<folder>/config.json      target year, stages, TESSERA checkpoint, calibration (a, b per stage), strengths, alpha
 <folder>/environment.npz  G of the target year (environment.YearModel), when fitted
 <folder>/readout_<fm>.npz readout of every stage that has one (readout.ReadoutModel)
 <folder>/rpt.npz          RPT projection A, temperature tau and initial A0, when fitted
@@ -12,12 +12,15 @@ from pathlib import Path
 import numpy as np
 
 from .. import environment, readout, rpt
+from ..fm import MODEL, WEIGHTS_SHA256
 
 
 def save(folder, target, stages, fm_models, coef, strengths, alpha, env_model, readouts, rpt_model):
+    if list(fm_models) != [MODEL] or set(readouts) != {MODEL}:
+        raise ValueError(f'Expected only {MODEL} for offset revision')
     d = Path(folder)
     d.mkdir(parents=True, exist_ok=True)
-    cfg = dict(target_year=int(target), stages=list(stages), foundation_models=list(fm_models),
+    cfg = dict(target_year=int(target), stages=list(stages), foundation_models=[MODEL], weights_sha256=WEIGHTS_SHA256,
                calibration={r.stage: [float(r.a), float(r.b)] for r in coef.itertuples()},
                strengths=dict(gamma=float(strengths[0]), beta=float(strengths[1]), kappa=float(strengths[2])), alpha=float(alpha),
                readout_stages={fm: sorted(m) for fm, m in readouts.items()})
@@ -40,6 +43,9 @@ def save(folder, target, stages, fm_models, coef, strengths, alpha, env_model, r
 def load(folder):
     d = Path(folder)
     cfg = json.loads((d / 'config.json').read_text())
+    if (cfg.get('foundation_models') != [MODEL] or cfg.get('weights_sha256') != WEIGHTS_SHA256 or
+            set(cfg.get('readout_stages', {})) != {MODEL}):
+        raise ValueError(f'Expected a FieldWise v8.2 model fitted with {MODEL} alone. Refit the tutorial model.')
     env = None
     if (d / 'environment.npz').exists():
         z = np.load(d / 'environment.npz')

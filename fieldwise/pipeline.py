@@ -3,7 +3,7 @@
 Bring a pixel table (one row per pixel with case_id, year, field, stage, pred, target) and a matching pixel feature or
 embedding matrix [N_pixels, D]. By default, reference retrieval uses field-mean embeddings (unless case_features is
 supplied) and runs RPT, affine calibration and forward strength selection using earlier-year cases whose labels are
-available by the decision time; environmental offset G and foundation-model readouts rhat (enabling the decision layer)
+available by the decision time; environmental offset G and the TESSERA readout rhat (enabling the decision layer)
 are optional caller-supplied inputs.
 """
 from dataclasses import dataclass
@@ -174,10 +174,9 @@ def correct_pixels(
     explicit ``decision_ms`` and ``label_ms`` columns whenever real dates are known; omitting them falls back to
     synthetic year-based timestamps (mid-year decision, end-of-year label).
 
-    For each target year after the earliest year, learns RPT (within-field transfer), linear calibration (and optional
-    environment offset G + decision readout rhat) only from earlier labelled years whose harvest labels are available
-    by the decision time, selects component strengths by forward selection on historical years, and returns pixel-level
-    Base, Correction-only and FieldWise predictions aligned with the input pixels row order.
+    For each year, fit RPT and calibration and select strengths using earlier, available labels.
+    Supply G and rhat as case_id-indexed mappings or Series of out-of-sample estimates.
+    The predictions (Base, RPT only, Correction only, FieldWise) preserve the input pixel order.
     """
     if device is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -235,9 +234,13 @@ def correct_pixels(
     if rhat is not None:
         rhat_arr = pd.Series(rhat).reindex(C['case_id']).to_numpy(np.float64)
         U, c_off = decision.offsets(rhat_arr, G_arr, Cal, gamma, kappa)
-        alphas, _ = decision.select_alpha(C[labelled].reset_index(drop=True), m_lab, U[labelled], beta[labelled],
-                                          cutoff=cut, targets=years)
-        a_col = np.array([int(np.flatnonzero(np.isclose(decision.ALPHAS, alphas[int(y)]))[0]) for y in C['year']])
+        losses = decision.alpha_losses(m_lab, U[labelled], c_off[labelled], beta[labelled])
+        history = C[labelled].reset_index(drop=True)
+        # The first year supplies reference data only. No revised offset was served then.
+        evaluated = history.year.to_numpy() > years[0]
+        selected = decision.choose_alpha(history, losses, evaluated, cutoff=cut, targets=years)
+        alphas = {y: float(decision.ALPHAS[j]) for y, j in selected.items()}
+        a_col = C['year'].map(selected).to_numpy(int)
         u_off = U[np.arange(nc), a_col]
         alpha_case = np.array([alphas[int(y)] for y in C['year']], dtype=np.float64)
     else:
@@ -269,6 +272,7 @@ def correct_pixels(
     out_px['within_field'] = rpt_pix[inv]
     out_px['field_offset_corr_only'] = c_pix[inv]
     out_px['field_offset'] = u_pix[inv]
+    out_px['pred_rpt_only'] = (base_pix + rpt_pix)[inv]
     out_px['pred_correction_only'] = corr_only[inv]
     out_px['pred_fieldwise'] = fw_pred[inv]
 

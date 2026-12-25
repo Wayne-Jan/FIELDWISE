@@ -16,7 +16,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm  # noqa: E402
 
 YIELD = LinearSegmentedColormap.from_list('yield', ['#f3f0b5', '#b9d66b', '#5ea83e', '#1f6b2a', '#0b3d1c'])
-DIV = 'RdBu_r'
 DAY = 86_400_000
 plt.rcParams.update({'font.size': 7, 'font.family': 'DejaVu Sans'})
 
@@ -30,7 +29,6 @@ def main():
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    beta = json.loads((a.run / 'model/config.json').read_text())['strengths']['beta']
     P = pd.read_parquet(a.infer / 'pixels.parquet')
     X = pd.read_parquet(a.infer / 'cases.parquet')
     truth = pd.read_parquet(a.run / 'pixels.parquet')                    # synthetic yield, for evaluation only
@@ -57,19 +55,24 @@ def main():
     r0, r1 = max(rs[pix].min() - 12, 0), rs[pix].max() + 12
     c0, c1 = max(cs[pix].min() - 12, 0), cs[pix].max() + 12
     ymin, ymax = np.nanpercentile(np.r_[pk.base, pk.truth], [2, 98])
-    corr = beta * pk.s15.to_numpy()
-    smax = max(np.nanpercentile(np.abs(corr), 98), 1e-6)
     aspect = (r1 - r0) / (c1 - c0)
     fig, axes = plt.subplots(1, 4, figsize=(7.5, 1.85 * aspect + 1.1), dpi=300)
-    for ax, (v, title, cm, kw) in zip(axes, ((pk.base, 'Base', YIELD, dict(vmin=ymin, vmax=ymax)),
-                                             (corr, f'Within-field correction β·S15 (β = {beta:g})', DIV,
-                                              dict(norm=TwoSlopeNorm(0, -smax, smax))),
-                                             (pk.fieldwise, 'FieldWise', YIELD, dict(vmin=ymin, vmax=ymax)),
-                                             (pk.truth, 'Synthetic yield (evaluation only)', YIELD, dict(vmin=ymin, vmax=ymax)))):
+    same = np.array_equal(pk.rpt_only, pk.fieldwise)
+    if same:
+        delta = pk.rpt_only - pk.base
+        lim = max(np.nanpercentile(np.abs(delta), 98), 1e-6)
+        second = (delta, 'Within-field correction')
+    else:
+        second = (pk.rpt_only, 'RPT only')
+    maps = [(pk.base, 'Base'), second, (pk.fieldwise, 'RPT only = FieldWise' if same else 'FieldWise'),
+            (pk.truth, 'Synthetic yield (evaluation only)')]
+    for i, (ax, (v, title)) in enumerate(zip(axes, maps)):
         ax.imshow(bg[r0:r1, c0:c1], interpolation='nearest')
         A = np.full(bg.shape[:2], np.nan)
         A[rs[pix], cs[pix]] = np.asarray(v, float)
-        im = ax.imshow(A[r0:r1, c0:c1], cmap=cm, interpolation='nearest', **kw)
+        color = (dict(cmap='RdBu_r', norm=TwoSlopeNorm(0, -lim, lim)) if same and i == 1
+                 else dict(cmap=YIELD, vmin=ymin, vmax=ymax))
+        im = ax.imshow(A[r0:r1, c0:c1], interpolation='nearest', **color)
         ax.set_title(title, fontsize=6.8)
         ax.set_axis_off()
         cb = fig.colorbar(im, ax=ax, orientation='horizontal', fraction=0.05, pad=0.03)

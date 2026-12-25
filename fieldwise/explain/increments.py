@@ -9,7 +9,6 @@ training rows. Exact ties keep the first combination: smallest shared penalty, t
 With L the year-equal weighted MSE of rbar - rhat over the evaluation cases and M_Base the Base total MSE (% units):
   I_X = 100 (L_S - L_X) / M_Base for X in {F, N, FN} (S: shared features only);
   I_F|N = I_FN - I_N, I_N|F = I_FN - I_F, shared = I_F + I_N - I_FN.
-FM4 averages four separately fitted readouts (each with the same named block for the joint readout).
 """
 import itertools
 

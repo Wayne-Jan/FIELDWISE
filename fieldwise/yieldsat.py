@@ -1,7 +1,7 @@
 """Offline example using the Flexible Format of YieldSAT and FieldWise's direct pixel API.
 
 The lightweight Base and Sentinel-2 features here are for onboarding. See docs/YIELDSAT.md
-for the differences from the paper and the separate tutorial with foundation models.
+for the differences from the paper and the separate tutorial with TESSERA.
 """
 import argparse
 from dataclasses import dataclass

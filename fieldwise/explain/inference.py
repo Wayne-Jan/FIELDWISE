@@ -12,13 +12,14 @@ at lag l (days before the decision); its contribution splits exactly into one te
     c_v(l) = d_v(l) w_v(l),  w_v(l) = sum_k B_k(l) beta_vk / sd_vk,
 plus a constant. w_v(l) is the change in G per one-standard-deviation daily anomaly of v at lag l (the kernel).
 
-Readouts. rhat_m = y_mean + z_B beta_B + z_F beta_F for each foundation model m; z_F splits into the decision-window
+Readout. rhat = y_mean + z_B beta_B + z_F beta_F. The TESSERA block splits into the decision-window
 embedding, its change from the first decision window and its change from the pre-season window.
 """
 import numpy as np
 import pandas as pd
 
 from .. import decision, environment
+from ..fm import DIM, MODEL, WINDOWS
 from .. import readout as R
 
 DAILY_LABELS = ('mean temperature', 'max temperature', 'min temperature', 'max VPD', 'precipitation', 'solar radiation',
@@ -26,29 +27,34 @@ DAILY_LABELS = ('mean temperature', 'max temperature', 'min temperature', 'max V
 
 
 def field_offsets(bundle, cases):
-    """Step-by-step field offset of every case (cases: pipeline.predict case table)."""
-    k = bundle.config['strengths']
-    G, Cal, rhat = (np.nan_to_num(cases[c].to_numpy(float)) for c in ('G', 'Cal', 'rhat'))
-    c = k['gamma'] * G + k['kappa'] * Cal
+    """Field offsets for tutorial.infer cases and the matching tutorial.model.load bundle."""
+    cfg = bundle['config'] if isinstance(bundle, dict) else bundle.config
+    k, a = cfg['strengths'], cfg['alpha']
+    G, Cal = (np.nan_to_num(cases[col].to_numpy(float)) for col in ('G', 'Cal'))
+    rhat = cases.rhat.to_numpy(float)
+    ok = np.isfinite(rhat)
+    offsets, c = decision.offsets(rhat, G, Cal, np.full(len(cases), k['gamma']), np.full(len(cases), k['kappa']))
     lam = np.clip(np.divide(rhat, c, out=np.zeros_like(c), where=c != 0), 0, 1)
     order = decision.candidate_order(np.full(len(c), k['gamma']), np.full(len(c), k['kappa']))
     U = G[:, None] * decision.F16[order, 0] + Cal[:, None] * decision.F16[order, 1]
-    cost = U * U - 2 * U * rhat[:, None]
+    cost = U * U - 2 * U * np.where(ok, rhat, 0.)[:, None]
     j = (cost <= cost.min(-1, keepdims=True) + 1e-12).argmax(-1)
     pick = np.take_along_axis(order, j[:, None], 1)[:, 0]
-    a = bundle.config['alpha']
-    rh = cases[[f'rhat_{m}' for m in bundle.readouts]].to_numpy(float)
     out = cases[['case_id', 'fid', 'stage', 'base_mean']].copy()
     out['gamma_G'], out['kappa_Cal'], out['correction_only'] = k['gamma'] * G, k['kappa'] * Cal, c
     out['rhat'] = rhat
-    out['readouts_agreeing'] = (np.sign(rh) == np.sign(rhat)[:, None]).sum(1)
-    out['readout_same_direction_as_c'] = np.sign(rhat) == np.sign(c)
-    out['shrink_lambda'], out['u_shrink'] = lam, lam * c
-    out['f16_gamma'], out['f16_kappa'] = decision.F16[pick, 0], decision.F16[pick, 1]
-    out['u_f16'] = np.take_along_axis(U, j[:, None], 1)[:, 0]
+    out['readout_available'] = ok
+    out['readout_same_direction_as_c'] = ok & (np.sign(rhat) == np.sign(c))
+    out['shrink_lambda'], out['u_shrink'] = np.where(ok, lam, np.nan), offsets[:, 0]
+    out['f16_gamma'] = np.where(ok, decision.F16[pick, 0], k['gamma'])
+    out['f16_kappa'] = np.where(ok, decision.F16[pick, 1], k['kappa'])
+    out['u_f16'] = offsets[:, -1]
     out['alpha'] = a
-    out['u'] = (1 - a) * out.u_shrink + a * out.u_f16
+    out['u'] = offsets[:, np.flatnonzero(np.isclose(decision.ALPHAS, a))[0]]
+    # S15 is re-centered on the mapped grid. Include the stored numerical remainder if available.
     out['fieldwise_mean'] = out.base_mean + out.u
+    if 's15_mean' in cases:
+        out['fieldwise_mean'] += cases.beta.to_numpy(float) * cases.s15_mean.to_numpy(float)
     return out
 
 
@@ -88,29 +94,37 @@ def environment_contributions(model, named, lag):
 
 
 def readout_contributions(bundle, stage, b7, means):
-    """Per foundation model: intercept and the contributions of the Base-derived block and of the three embedding parts."""
-    D = means.shape[-1]
-    rows = []
+    """TESSERA readout terms for stages with a fitted model. Rows index the input cases."""
+    models = bundle['readouts'] if isinstance(bundle, dict) else bundle.readouts
+    if means.ndim == 4 and means.shape[2] == 1:
+        means = means[:, :, 0, :]
+    if set(models) != {MODEL} or means.shape != (len(b7), len(WINDOWS), DIM):
+        raise ValueError('Expected a single TESSERA readout and three ordered field means per case')
+    D, rows = DIM, []
     stage = np.asarray(stage)
-    for j, fm in enumerate(bundle.readouts):
-        full, first_only = R.window_blocks(means[:, :, j, :], np.full(len(b7), 2))
-        for s in np.unique(stage):
-            q = np.flatnonzero(stage == s)
-            m = bundle.readouts[fm][s]
-            first = s == bundle.config['stages'][0]
-            XF = (first_only if first else full)[q]
-            zb, zf = R._scale(b7[q], m.scalers[0]), R._scale(XF, m.scalers[1])
-            pb = b7.shape[1]
-            cb = zb @ m.beta[:pb]
-            cf = zf * m.beta[pb:]
-            parts = {'decision_window': cf[:, :D + 1].sum(1)}
-            if first:
-                parts['change_from_preseason'] = cf[:, D + 1:].sum(1)
-                parts['change_from_first_decision'] = np.zeros(len(q))
-            else:
-                parts['change_from_first_decision'] = cf[:, D + 1:2 * D + 2].sum(1)
-                parts['change_from_preseason'] = cf[:, 2 * D + 2:].sum(1)
-            rows.append(pd.DataFrame(dict(row=q, model=fm, intercept=m.y_mean, base_features=cb, **parts)))
+    full, first_only = R.window_blocks(means, np.full(len(b7), 2))
+    for s in np.unique(stage):
+        m = models[MODEL].get(s)
+        if m is None:
+            continue
+        q = np.flatnonzero(stage == s)
+        first = s == 'tau1'
+        XF = (first_only if first else full)[q]
+        zb, zf = R._scale(b7[q], m.scalers[0]), R._scale(XF, m.scalers[1])
+        pb = b7.shape[1]
+        cb = zb @ m.beta[:pb]
+        cf = zf * m.beta[pb:]
+        parts = {'decision_window': cf[:, :D + 1].sum(1)}
+        if first:
+            parts['change_from_preseason'] = cf[:, D + 1:].sum(1)
+            parts['change_from_first_decision'] = np.zeros(len(q))
+        else:
+            parts['change_from_first_decision'] = cf[:, D + 1:2 * D + 2].sum(1)
+            parts['change_from_preseason'] = cf[:, 2 * D + 2:].sum(1)
+        rows.append(pd.DataFrame(dict(row=q, model=MODEL, intercept=m.y_mean, base_features=cb, **parts)))
+    if not rows:
+        return pd.DataFrame(columns=['row', 'model', 'intercept', 'base_features', 'decision_window',
+                                     'change_from_first_decision', 'change_from_preseason', 'rhat'])
     out = pd.concat(rows).sort_values(['row', 'model']).reset_index(drop=True)
-    out['rhat'] = out[['intercept', 'base_features', 'decision_window', 'change_from_first_decision', 'change_from_preseason']].sum(1)
+    out['rhat'] = out[['intercept', 'base_features', 'decision_window', 'change_from_first_decision', 'change_from_preseason']].sum(axis=1)
     return out

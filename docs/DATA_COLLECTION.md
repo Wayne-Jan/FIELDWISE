@@ -32,29 +32,22 @@ the decision is made at C = E + 6 days. A product observation is usable when it 
 
 ## 3. Products
 
-Values are kept as delivered (native units, native pixel of each image; no resampling): each service pixel takes the value
-of the native cell under its centre. Fill values are kept as missing, together with each image's source identity.
+The tutorial samples soil and terrain at pixel centres. The study used cubic B-spline interpolation for these inputs.
+The `fm` step collects pre-season Sentinel-2 L2A. The `base` step already supplies in-season L2A.
+The `rtc-pre` and `rtc` steps supply Sentinel-1 for the respective periods.
 
 | Product | Source | Bands | Used by | Availability delay |
 |---|---|---|---|---|
-| Sentinel-2 L2A | GEE `COPERNICUS/S2_SR_HARMONIZED` | B1-B12 (no B10), SCL | Base, reference retrieval, TESSERA, OlmoEarth | 24 h |
-| Sentinel-2 L1C | GEE `COPERNICUS/S2_HARMONIZED` | 13 spectral bands | Galileo, Presto (quality mosaic) | 24 h |
-| Cloud Score+ | GEE `GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED` | cs, cs_cdf | Galileo, Presto (mosaic key) | 24 h |
-| Sentinel-1 GRD | GEE `COPERNICUS/S1_GRD` (IW, VV + VH) | VV, VH (dB), angle | Galileo, Presto, OlmoEarth | 48 h |
+| Sentinel-2 L2A | GEE `COPERNICUS/S2_SR_HARMONIZED` | B1-B12 (no B10), SCL | Base, reference retrieval, TESSERA | 24 h |
 | Sentinel-1 RTC | Microsoft Planetary Computer `sentinel-1-rtc` | VV, VH (gamma0, linear power) | TESSERA | 48 h |
-| Dynamic World | GEE `GOOGLE/DYNAMICWORLD/V1` | label, 9 class probabilities | Galileo, Presto | 48 h |
-| ERA5-Land hourly | GEE `ECMWF/ERA5_LAND/HOURLY` | 19 bands (temperature, dew point, precipitation, radiation, wind, pressure, evaporation, soil water and temperature) | Base, decision times, reference retrieval, environmental offset G, Galileo, Presto | 6 days |
+| ERA5-Land hourly | GEE `ECMWF/ERA5_LAND/HOURLY` | 19 bands (temperature, dew point, precipitation, radiation, wind, pressure, evaporation, soil water and temperature) | Base, decision times, reference retrieval, environmental offset G | 6 days |
 | MODIS LST | GEE `MODIS/061/MOD11A1` | LST_Day_1km, LST_Night_1km, QC_Day, QC_Night | Environmental offset G | 2 days |
 | SoilGrids 2.0 | ISRIC files `https://files.isric.org/soilgrids/latest/data/` | cec, cfvo, clay, nitrogen, phh2o, sand, silt, soc; 0-5, 5-15, 15-30 cm mean | Base, reference retrieval | static |
-| SRTM | GEE `USGS/SRTMGL1_003` | elevation | Base, reference retrieval, Galileo, Presto (with derived slope, aspect, curvature, TWI) | static |
-| TerraClimate | GEE `IDAHO_EPSCOR/TERRACLIMATE` | aet, def, soil | Galileo | months completed by E |
-| VIIRS DNB monthly | GEE `NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG` | avg_rad, cf_cvg | Galileo | months completed by E |
-| LandScan Global | GEE `projects/sat-io/open-datasets/ORNL/LANDSCAN_GLOBAL` | b1 | Galileo | latest year starting by E |
-| WorldCereal 2021 | GEE `ESA/WorldCereal/2021/MODELS/v100` | classification (five products) | Galileo | the 2021 release for every season |
+| SRTM | GEE `USGS/SRTMGL1_003` | elevation | Base, reference retrieval (with derived slope, aspect, curvature, TWI) | static |
 
 Notes:
 - **Sentinel-2 L2A.** Collect every acquisition of every MGRS tile covering the field (one image per acquisition and tile).
-  A step is valid when all 12 bands are present; SCL is kept for the scene classes.
+  Keep all 12 bands and SCL for Base. TESSERA checks its ten input bands and excludes SCL classes 0, 1, 2, 3, 8 and 9.
 - **Sentinel-1 RTC.** TESSERA expects radiometrically terrain-corrected gamma0; GRD sigma0 is not a substitute.
 - **ERA5-Land.** The field value of an hour is the bilinear combination of the four 0.1 degree cells around the field
   centre, renormalised over the cells with a valid value; one-hour accumulations belong to the hour t - 1 h.
@@ -80,5 +73,5 @@ access at https://yieldsat.github.io/.
 ## 5. Attribution
 
 Contains modified Copernicus Sentinel data (ESA); Sentinel-1 RTC processed by Catalyst and hosted by Microsoft Planetary
-Computer; Dynamic World contains modified Copernicus data; ERA5-Land is provided by the Copernicus Climate Change Service
-through ECMWF; LandScan is produced by Oak Ridge National Laboratory. Use every product under its provider's terms.
+Computer. ERA5-Land is provided by the Copernicus Climate Change Service
+through ECMWF. Use every product under its provider's terms.

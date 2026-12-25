@@ -14,10 +14,10 @@ def config():
     d = json.loads(Path(p).read_text())
     if d.get('crop') != 'corn':
         raise ValueError('This collection recipe currently prepares maize only')
-    for key in ('pre_start', 'weather_start', 'base_start', 'fm_end', 'end'):
+    for key in ('pre_start', 'weather_start', 'base_start', 'end'):
         pd.Timestamp(d[key])
-    if not (d['pre_start'] < d['weather_start'] <= d['base_start'] < d['fm_end'] <= d['end']):
-        raise ValueError('Expected pre_start < weather_start <= base_start < fm_end <= end')
+    if not (d['pre_start'] < d['weather_start'] <= d['base_start'] < d['end']):
+        raise ValueError('Expected pre_start < weather_start <= base_start < end')
     return d
 
 
