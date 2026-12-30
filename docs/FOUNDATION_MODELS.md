@@ -1,4 +1,4 @@
-# TESSERA v2 Nano in FieldWise v8.2
+# TESSERA v2 Nano in FieldWise
 
 The same frozen encoder supplies both correction scales. For each field, the collector builds three views.
 The first covers the calendar year before sowing. The others cover sowing through τ1 and sowing through the

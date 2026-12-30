@@ -1,35 +1,47 @@
 <p align="center"><img src="docs/images/logo.png" alt="FieldWise" width="420"></p>
 
-**FieldWise uses errors from earlier seasons to correct an existing yield forecast before harvest.**
-The base model stays fixed during correction. Historical yield maps supply both the spatial patterns of past errors
-and information about field-wide bias.
+<p align="center"><strong>Two-scale correction of in-season yield maps</strong></p>
 
-**v8.2 uses one frozen encoder, TESSERA v2 Nano.** Pixel embeddings retain their locations for residual pattern
-transfer (RPT). A separate ridge regression uses field means of those same embeddings and their changes over time
-to estimate the field-mean residual. The encoder runs on observations available at each forecast date.
+<p align="center">
+  <a href="#quick-start-end-to-end-tutorial">Run the Tainan demo</a> ·
+  <a href="docs/YIELDSAT.md">YieldSAT example</a> ·
+  <a href="#use-directly-with-your-own-pixel-level-data">Python API</a> ·
+  <a href="#citation-data-and-licences">Citation</a>
+</p>
 
-**Looking for the study data?** [Request YieldSAT from DFKI](https://forms.office.com/e/VzgL85A3x8)
-or visit the [official YieldSAT project](https://yieldsat.github.io/) and select **Dataset**.
-Choose **Flexible Format** for the original per-field files.
+FieldWise uses historical forecast errors to correct yield maps without retraining the base model.
+The **within-field correction** helps locate low-yielding areas for scouting. A separate **field-wide offset**
+adjusts mean yield to update the estimate of total production.
 
-| What you have | Where to start |
-|---|---|
-| YieldSAT Flexible Format | [Unzip and run a local CPU example](docs/YIELDSAT.md) using your own copy of the data |
-| No YieldSAT access | [Try the full training and inference tutorial](#quick-start-end-to-end-tutorial) with public satellite data and synthetic yields |
-| Pixel predictions and features | [Run the Python API](docs/INPUTS.md) on your own fields |
+![Argentine wheat field before and after correction, with the yield map measured at harvest](docs/images/figure1.png)
 
-![Example of FieldWise two-scale correction](docs/images/figure1.png)
-
-*Two-scale correction of a wheat yield map from Argentina (2023, τ2). The base forecast uses satellite and weather
-observations up to the cutoff. Reference fields contribute residuals once their yield maps become available.*
+*Wheat, Argentina, 2023.* FieldWise raised the predicted field mean but lowered the forecast at the marked
+pixel. The local decrease in blue outweighed the field-wide increase in red. The harvest map later confirmed
+low yield at that location.
 
 ## How it works
 
-![FieldWise workflow diagram](docs/images/figure4.png)
+FieldWise compares forecasts from earlier seasons with the corresponding harvest maps.
+The residual at each pixel is measured yield minus predicted yield.
 
-*Argentine maize, 15 January 2022 (τ3). The Base forecast averages five 3D-LSTM runs. Each pixel receives
-a local adjustment from earlier fields and the same revised field-wide offset. The clock marks historical inputs
-and fitted components.*
+- **Within-field correction.** Residual pattern transfer (RPT) matches pixels across fields and seasons
+  using satellite time-series embeddings. It subtracts each reference field’s mean residual before combining
+  the matched residuals. Each matched pixel contributes a signed amount in tonnes per hectare.
+  These contributions sum exactly to the local correction.
+- **Field-wide offset.** A single adjustment shifts the predicted field mean without changing the ranking
+  of locations after RPT. This lets an agronomist use the same scouting priorities with or without the offset.
+
+Both steps share one frozen [TESSERA v2 Nano encoder](docs/FOUNDATION_MODELS.md). RPT uses pixel embeddings.
+The offset model uses field means of the uncentered embeddings and their changes over time.
+
+<details>
+<summary>See the workflow and a worked example of offset revision</summary>
+
+![FieldWise workflow from observations through pixel matching and offset revision to the final map](docs/images/figure4.png)
+
+*Maize, Argentina, 15 January 2022.* The base forecast averages five 3D-LSTM runs. In panel D, the
+proposed offset of −2.830 t/ha is revised to −1.149 t/ha. This adjustment applies to every pixel.
+Clock symbols mark information from earlier seasons.
 
 | Prediction | Calculation | Use |
 |---|---|---|
@@ -38,24 +50,96 @@ and fitted components.*
 | `correction_only` | RPT only + c | Inspect the proposed offset before revision |
 | `fieldwise` | RPT only + u | Apply the revised offset to every mapped pixel |
 
-In panel D, the environmental and calibration terms give a proposal of −2.830 t/ha. The TESSERA readout estimates
-a residual of −1.124 t/ha. Shrinkage gives −1.124 and reweighting selects 0·G + 0.5·K = −1.370 t/ha.
-The weights selected on earlier years (0.9 and 0.1 here) give an applied offset of −1.149 t/ha.
-If no readout can be fitted, FieldWise keeps the proposal. All fits use labels available by the forecast cutoff.
+The environmental and calibration terms give the proposal. The TESSERA readout estimates a residual of
+−1.124 t/ha. Shrinkage gives −1.124 t/ha and reweighting gives −1.370 t/ha. Weights of 0.9 and 0.1,
+selected on earlier years, combine them into the applied offset. If no readout can be fitted, FieldWise
+keeps the proposal.
 
-| Panel | Step | Code |
-|---|---|---|
-| A | Base model (Transformer or 3D-LSTM; truncated-season or whole-season training) and earlier-season residuals | `fieldwise/base/` (`truncation.py`, `train.py`) |
-| B | Timing and label-availability schedule: observations end at the cutoff; earlier-season yield labels are assumed available 30 days after harvest | `fieldwise/schedule.py`, `fieldwise/selection.py` |
-| C | Within-field correction (RPT): reference-field retrieval, learned pixel matching, 15 m smoothing (S15) | `fieldwise/retrieval.py`, `fieldwise/rpt.py` |
-| D | Field-wide offset: environmental (G) and calibration (Cal) offsets, TESSERA readout and offset revision | `environment.py`, `calibration.py`, `readout.py`, `decision.py` |
-| E | Final pixel-level prediction: `Base + β·S15 + u` (vs. `Correction only = Base + β·S15 + c`, the unrevised field-wide offset; distinct from RPT only, `Base + β·S15`) | `fieldwise/pipeline.py`, `fieldwise/tutorial/infer.py` |
+| Panel | Implementation |
+|---|---|
+| A | [Base model training](fieldwise/base/) and [historical residuals](fieldwise/bank.py) |
+| B | [Forecast schedule](fieldwise/schedule.py) and [label availability](fieldwise/selection.py) |
+| C | [Reference field selection](fieldwise/retrieval.py), [pixel matching and 15 m smoothing](fieldwise/rpt.py) |
+| D | [Environment](fieldwise/environment.py), [calibration](fieldwise/calibration.py), [TESSERA readout](fieldwise/readout.py) and [offset revision](fieldwise/decision.py) |
+| E | [Pixel predictions](fieldwise/pipeline.py) and [inference on a new season](fieldwise/tutorial/infer.py) |
+
+</details>
+
+## Quick start (end-to-end tutorial)
+
+**No YieldSAT access or Earth Engine account is needed.** This example uses public Earth observation data
+and **synthetic yields** for ten areas near Tainan, Taiwan. It fits the models on earlier seasons, then
+forecasts the 2025/26 season without using its yields. The withheld yields are used only for evaluation.
+
+![Tainan tutorial output with base predictions, local corrections, corrected predictions and synthetic yields](docs/images/inference.png)
+
+*Expected output in `out/figures/inference.png`.* The second map shows the local adjustment in t/ha.
+The field-wide offset was zero in this run, so the RPT and FieldWise maps coincide.
+
+The [demo archive](https://github.com/Wayne-Jan/FIELDWISE/releases/tag/demo-data-v1) includes precomputed
+embeddings for seven seasons. Folders use sowing years, so folder `2025` corresponds to harvest year `2026`.
+
+The commands below use Docker with an NVIDIA GPU and the NVIDIA Container Toolkit. On CPU,
+omit `--gpus all` and pass `--device cpu` to both tutorial commands. Full RPT training can take considerably
+longer on CPU. The [YieldSAT starter](docs/YIELDSAT.md) is a smaller CPU example.
+
+```bash
+git clone https://github.com/Wayne-Jan/FIELDWISE.git && cd FIELDWISE
+docker build -t fieldwise .
+docker run --rm --init fieldwise python -m unittest discover -s tests     # unit, pipeline and leakage tests
+
+# demo inputs, 44 MB
+curl -LO https://github.com/Wayne-Jan/FIELDWISE/releases/download/demo-data-v1/fieldwise_tainan_demo_v1.tar.gz
+tar -xzf fieldwise_tainan_demo_v1.tar.gz
+mkdir -p out
+
+RUN="docker run --rm --init --gpus all -v $PWD/fieldwise_tainan_demo_v1:/data:ro -v $PWD/out:/out fieldwise"
+SEASONS="/data/2019 /data/2020 /data/2021 /data/2022 /data/2023 /data/2024 /data/2025"
+
+# 1. fit: Base (--strategy truncated by default; or whole), RPT database and corrections
+$RUN python -m fieldwise.tutorial.run --seasons $SEASONS --target 2026 --out /out/run --strategy truncated --seeds 42 --epochs 3
+# 2. serve the new season from the saved model and database, without its yields and without refitting
+$RUN python -m fieldwise.tutorial.infer --model /out/run/model --database /out/run/rpt_database --season /data/2025 --out /out/new --check /out/run/pixels.parquet
+# 3. draw the maps
+$RUN python docs/tutorial_figures.py --run /out/run --infer /out/new --season /data/2025 --stage tau2 --out /out/figures
+```
+
+Step 2 writes predictions to `out/new/`. The optional `--check` compares them with the saved forecasts after inference.
+The quick start uses the Transformer with one seed and up to three
+epochs for Base training. The study used five seeds and up to 55 epochs
+(`--seeds 42 43 44 45 46 --epochs 55`). Pass your own pixel-level yield maps with `--labels my_yields.npz`.
+
+<details>
+<summary>Upgrading from an earlier tutorial</summary>
+
+The existing demo archive works unchanged. The reader selects `tessera_nano` by name, validates the checkpoint
+and ignores other encoders in legacy caches. Refit in a **fresh** output directory. Use the model and RPT database
+from the same run. Older fitted artifacts lack the single-encoder metadata. The [input guide](docs/INPUTS.md#12-tutorial-files)
+describes the checks. Retrieval ratios still use only the season through the forecast cutoff.
+
+</details>
+
+## Quick start with YieldSAT (introductory example)
+
+[Request YieldSAT from DFKI](https://forms.office.com/e/VzgL85A3x8) and choose **Flexible Format**.
+The [CPU example](docs/YIELDSAT.md) uses German wheat fields and measured historical yields.
+It runs locally with Docker Compose, without a GPU or an Earth Engine account.
+
+Extract the **Flexible Format** archive into `Raw/` in this repository, so that `Raw/Germany/` contains the
+field-season folders. With Docker Compose, run the following command from the repository root.
+
+```bash
+docker compose -f compose.yieldsat.yaml run --rm --build yieldsat
+```
+
+Open `preview.png` in the new folder under `out/yieldsat/`. This example uses a simple optical baseline.
+Reproducing the manuscript results requires additional observations, model weights and training.
 
 ## Use directly with your own pixel-level data
 
-If you already have pixel-level predictions from your own Base model, historical pixel-level yield maps, and pixel-level
-remote-sensing features or foundation-model embeddings, you can run FieldWise directly—no Earth Engine download or Base
-retraining required:
+If you already have forecasts, historical yield maps and aligned pixel features or embeddings, pass them
+to [`fieldwise.correct_pixels`](fieldwise/pipeline.py). The [input guide](docs/INPUTS.md) describes the
+tables and timing rules. The target season needs no yield observations.
 
 ```python
 import pandas as pd
@@ -88,7 +172,7 @@ print("Selected strengths per year:", res.choices)
 >   To supply your own estimates, pass `G` and `rhat` as mappings keyed by `case_id`, fitted on eligible history.
 >   The first year supplies the reference bank and is excluded from selection of the revision weight.
 > - Run one crop per call. Pass actual `decision_ms` and `label_ms` whenever available.
->   Missing timestamp columns default to a midyear decision and year-end label availability.
+>   Otherwise the API approximates these dates using fixed offsets of 180 and 330 days from the start of each model year.
 >   [Retrieval](fieldwise/retrieval.py) uses earlier years with labels available by each decision.
 
 ## Explainability and decision diagnostics
@@ -102,68 +186,6 @@ mean. They also support checks on which historical information contributes to a 
 | Which information matters for pixel matching? | [Spatial controls and reconstruction](fieldwise/explain/spatial.py) and [concept erasure](fieldwise/explain/erasure.py) with caller-supplied descriptors |
 | How did the field-wide offset change? | [Readout and offset contributions](fieldwise/explain/inference.py) and [risk diagnostics](fieldwise/explain/decisions.py) |
 
-## Quick start with YieldSAT (introductory example)
-
-Extract the **Flexible Format** archive into `Raw/` in this repository, so that `Raw/Germany/` contains the
-field-season folders. With Docker Compose, run the following command from the repository root.
-
-```bash
-docker compose -f compose.yieldsat.yaml run --rm --build yieldsat
-```
-
-Open `preview.png` inside the new folder under `out/yieldsat/`. The example runs the FieldWise pixel API with
-a simple optical baseline and earlier yield maps. It requires no GPU or Earth Engine account. Reproducing the
-paper requires additional observations, model weights and training. See the [input layout, outputs and limits](docs/YIELDSAT.md).
-
-## Quick start (end-to-end tutorial)
-
-The tutorial uses public Earth observation data for 10 areas near Tainan, Taiwan, over seven seasons
-(2019/20–2025/26). The folders use sowing years. Folder `2025` contains the 2025/26 season, so the target **harvest** year is `2026`.
-The target inputs supply the forecast windows. Its synthetic yields are masked before fitting and used only for evaluation.
-This example demonstrates the workflow. Reproducing the study requires the separate YieldSAT data.
-
-The commands below use Docker with an NVIDIA GPU and the NVIDIA Container Toolkit. On CPU,
-omit `--gpus all` and pass `--device cpu` to both tutorial commands. Full RPT training can take considerably
-longer on CPU. The [YieldSAT starter](docs/YIELDSAT.md) is a smaller CPU example.
-
-```bash
-git clone https://github.com/Wayne-Jan/FIELDWISE.git && cd FIELDWISE
-docker build -t fieldwise .
-docker run --rm --init fieldwise python -m unittest discover -s tests     # unit, pipeline and leakage tests
-
-# demo inputs, 44 MB
-curl -LO https://github.com/Wayne-Jan/FIELDWISE/releases/download/demo-data-v1/fieldwise_tainan_demo_v1.tar.gz
-tar -xzf fieldwise_tainan_demo_v1.tar.gz
-mkdir -p out
-
-RUN="docker run --rm --init --gpus all -v $PWD/fieldwise_tainan_demo_v1:/data:ro -v $PWD/out:/out fieldwise"
-SEASONS="/data/2019 /data/2020 /data/2021 /data/2022 /data/2023 /data/2024 /data/2025"
-
-# 1. fit: Base (--strategy truncated by default; or whole), RPT database and corrections
-$RUN python -m fieldwise.tutorial.run --seasons $SEASONS --target 2026 --out /out/run --strategy truncated --seeds 42 --epochs 3
-# 2. serve the new season from the saved model and database, without its yields and without refitting
-$RUN python -m fieldwise.tutorial.infer --model /out/run/model --database /out/run/rpt_database --season /data/2025 --out /out/new --check /out/run/pixels.parquet
-# 3. draw the maps
-$RUN python docs/tutorial_figures.py --run /out/run --infer /out/new --season /data/2025 --stage tau2 --out /out/figures
-```
-
-![Example label-free inference output](docs/images/inference.png)
-
-*Tainan, τ2. The selected field-wide offset was zero in this run, so RPT only and FieldWise coincide.
-The second map shows the local adjustment in t/ha. The last map shows the synthetic yields withheld for evaluation.*
-
-Step 2 writes predictions to `out/new/`. The optional `--check` compares them with the saved forecasts after inference.
-The quick start uses the Transformer with one seed and up to three
-epochs for Base training. The study used five seeds and up to 55 epochs
-(`--seeds 42 43 44 45 46 --epochs 55`). Pass your own pixel-level yield maps with `--labels my_yields.npz`.
-
-**Upgrading from an earlier tutorial**
-
-The existing demo archive works unchanged. The reader selects `tessera_nano` by name, validates the checkpoint
-and ignores other encoders in legacy caches. Refit in a **fresh** output directory. Use the model and RPT database
-from the same run. Older fitted artifacts lack the single-encoder metadata. The [input guide](docs/INPUTS.md#12-tutorial-files)
-describes the checks. Retrieval ratios still use only the season through the forecast cutoff.
-
 ## Build your own region from Earth Engine
 
 One folder per season, oldest first. Build the collection and encoding images, then open the collection image with your
@@ -172,7 +194,7 @@ One folder per season, oldest first. Build the collection and encoding images, t
 ```bash
 docker build -f Dockerfile.collect -t fieldwise-collect .
 docker build -f Dockerfile.encode -t fieldwise-encode .
-export FIELDWISE_EE_PROJECT=<your project>     # after earthengine authenticate
+export FIELDWISE_EE_PROJECT="your-project-id"     # after earthengine authenticate
 docker run --rm --init -it -e FIELDWISE_EE_PROJECT -e PYTHONPATH=/workspace/FIELDWISE \
   -v ~/.config/earthengine:/root/.config/earthengine:ro -v $PWD/work:/work -w /work fieldwise-collect bash
 ```
@@ -205,12 +227,12 @@ Table formats and the timing rules that keep every fit to information available 
 ## Citation, data and licences
 
 - **Paper:** *FieldWise: Two-scale correction of in-season yield maps using historical forecast errors* (manuscript in
-  preparation; full citation will be added upon publication). To cite the software, see `CITATION.cff`.
+  preparation). To cite the software, see [`CITATION.cff`](CITATION.cff).
 - **Data:** the study uses [YieldSAT](https://yieldsat.github.io/) (Miranda et al., 2026).
   [Apply for access through the official request form](https://forms.office.com/e/VzgL85A3x8).
   DFKI manages access. Obtain the original field records and yield maps directly from the provider.
 - **Encoder:** please cite TESSERA (Feng et al., 2026) and [TESSERA v2](https://doi.org/10.48550/arXiv.2607.03949). See [versions and licences](docs/FOUNDATION_MODELS.md#versions-and-licences).
-- **Licences:** code MIT (`LICENSE`); demo inputs under their providers' terms (`NOTICE.md` in the package).
+- **Licences:** The code is available under the [MIT license](LICENSE). The demo inputs retain their providers’ terms (see `NOTICE.md` in the archive).
 
 <details>
 <summary>References</summary>
