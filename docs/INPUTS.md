@@ -204,8 +204,8 @@ What you provide to `fieldwise.collect` and `fieldwise.tutorial`:
 |---|---|
 | Field boundaries on a 10 m grid | `FIELDS.json` (`x0`, `y1`, `w`, `h`, `crs`) and `PIXELS.parquet` (`field`, `row`, `col`, `lon`, `lat`) |
 | Season dates | `FIELDS.parquet` (`field`, `n_pix`, `sow_day`, `harvest_day` as UTC day numbers) |
-| Crop | maize, soybean or wheat settings (`docs/DATA_COLLECTION.md`, decision times) |
-| Yield maps of earlier seasons (optional) | npz with `target` (t/ha) and `gt_valid` per pixel, in the pixel order of the seasons given (as `out/run/yield_history.npz`); pass with `--labels <file>` to `fieldwise.tutorial.run` |
+| Crop | `CASES.parquet` specifies one crop per run (`wheat`, `corn` or `soybean`). The reader uses that crop's base temperature for GDD features. Legacy Tainan inputs default to maize. |
+| Yield maps | Pass `--labels <file>` to `fieldwise.tutorial.run`. The NPZ contains `target` (t/ha) and `gt_valid` for every pixel, in season order. Include target-year rows with missing values and false flags if unlabelled. Only the synthetic maize example omits this file. |
 
 What each step writes:
 
@@ -213,11 +213,15 @@ What each step writes:
 |---|---|
 | `fieldwise.collect` | Decision times and cases (`<season>/collect/base_inputs/CASES.parquet`), inputs from public products |
 | `fieldwise.collect.encode` | `<season>/encode/`: TESSERA per-pixel embeddings, TESSERA field means and checkpoint metadata |
-| `fieldwise.tutorial.run` | `out/run/model/`: Base model, RPT projection, G, K, TESSERA readout, strengths, alpha and `metadata.json` (`descriptor_version`); `out/run/rpt_database/`: per-pixel residuals, embeddings, field descriptors, coordinates and `metadata.json` (`descriptor_version`); `out/run/pixels.parquet`, `cases.parquet`, `RUN.json`: out-of-sample predictions of every season, per-year choices and evaluation; synthetic yields when `--labels` is not given |
+| `fieldwise.tutorial.run` | `out/run/model/`: Base model, RPT projection, G, K, TESSERA readout, strengths, alpha and `metadata.json` (`descriptor_version`); `out/run/rpt_database/`: per-pixel residuals, embeddings, field descriptors, coordinates and `metadata.json` (`descriptor_version`); `out/run/pixels.parquet`, `cases.parquet`, `RUN.json`: out-of-sample predictions of every season, per-year choices and evaluation; synthetic maize yields when `--labels` is omitted |
 | `fieldwise.tutorial.infer` | `out/new/pixels.parquet`: `base`, `s15`, `rpt_only` (Base + β·S15), `correction_only` (RPT only + c), `fieldwise` (RPT only + u), longitude and latitude per pixel; `out/new/cases.parquet`, `references.parquet`: G, K, TESSERA readout, offsets, reference fields and weights per field |
 
 The tutorial uses the Transformer and TESSERA Nano for one crop at a time. The collection example prepares maize.
-The paper also evaluates the 3D-LSTM. The Tainan example uses public observations and synthetic yields by default.
+The [Swiss tutorial](../examples/swiss/README.md) uses measured yields. Each harvest year has
+`collect/base_inputs/wheat_{static,grid}.npz`, `s2_pack/wheat_*.npy` under the same directory and
+`collect/g_inputs/{E,LST}.parquet`. The [Tainan example](TAINAN.md) keeps its sowing-year folders,
+`corn_` files and `{E,LST}_TAIWAN.parquet`. The paper also evaluates the 3D-LSTM.
+
 Use a fresh `--out` folder when refitting. Pair the model and database from that run. Both `metadata.json` files
-must identify the season-to-date descriptor version (`asof_window_ratio_v1`), encoder and checkpoint.
+record the crop (legacy metadata defaults to maize), season-to-date descriptor version (`asof_window_ratio_v1`), encoder and checkpoint.
 These checks verify the input convention. They do not establish that two folders came from the same run.

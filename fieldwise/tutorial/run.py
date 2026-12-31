@@ -1,4 +1,4 @@
-"""Tutorial run: synthetic yields -> rolling Base -> RPT database -> FieldWise for every year -> the target season.
+"""Tutorial run: measured or synthetic yields -> rolling Base -> RPT database -> FieldWise for every year -> the target season.
 
 Every fit serving year T uses only history legal at T's cutoff (selection.py): the Base of year T is trained on the
 harvest-time cases of earlier seasons whose labels are available by the cutoff, and its predictions of year T are the
@@ -10,6 +10,7 @@ usage: python -m fieldwise.tutorial.run --seasons <season folders, oldest first>
 """
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -33,10 +34,10 @@ QGROUPS = {'s2': ('q_s2_fixedgdd4__', 'q_s2_asof__'), 'weather': ('q_weather_fix
            'topo': ('q_topo__',)}
 
 
-def write_descriptor_version(folder):
+def write_descriptor_version(folder, crop='corn'):
     """Record the retrieval descriptor version alongside exported tutorial artifacts."""
-    (Path(folder) / DB_META).write_text(json.dumps({'descriptor_version': DESCRIPTOR_VERSION, 'encoder': MODEL,
-                                                'weights_sha256': WEIGHTS_SHA256}, indent=1))
+    meta = dict(descriptor_version=DESCRIPTOR_VERSION, encoder=MODEL, crop=crop, weights_sha256=WEIGHTS_SHA256)
+    (Path(folder) / DB_META).write_text(json.dumps(meta, indent=1))
 
 
 def check_descriptor_version(folder, kind='RPT database'):
@@ -61,6 +62,7 @@ def check_descriptor_version(folder, kind='RPT database'):
             f'expected {DESCRIPTOR_VERSION!r} (legacy full-season descriptors cannot be mixed with season-to-date queries). '
             'Regenerate the model and RPT database in a fresh --out directory with python -m fieldwise.tutorial.run.'
         )
+    return data.get('crop', 'corn')
 
 
 def rolling_base(S, target_fit, gt_fit, cut, seeds, recipe, device, log, target, save_dir, strategy='truncated'):
@@ -76,6 +78,7 @@ def rolling_base(S, target_fit, gt_fit, cut, seeds, recipe, device, log, target,
         tr = H[(H.year < T) & (H.label_ms <= cut[T])].reset_index(drop=True)
         if tr.empty:
             continue
+        print(f'  Base {T}: {len(tr)} earlier field-seasons ({device})', file=sys.stderr, flush=True)
         t0 = time.time()
         p_tr = BD.PixelData(S.case_inputs(tr), S.soil, S.dem, target_fit, gt_fit, samples='gt', device=device)
         key = (tr.year.astype(str) + ':' + tr.fid.astype(str)).to_numpy()[p_tr.s_case.cpu().numpy()]
@@ -139,7 +142,7 @@ def save_database(folder, bank, B, S, Q, target):
                       n_pixels=ix.n_pixels.to_numpy())).to_parquet(folder / 'embedding_index.parquet', index=False)
     Q[hist].reset_index().to_parquet(folder / 'descriptors.parquet', index=False)
     np.savez(folder / 'pixels_lonlat.npz', pixel=H.pixel, lon=S.lon[H.pixel], lat=S.lat[H.pixel])
-    write_descriptor_version(folder)
+    write_descriptor_version(folder, S.crop)
 
 
 def main():
@@ -166,6 +169,9 @@ def main():
     rec = dict(encoder=MODEL, seasons=a.seasons, target=a.target, seeds=a.seeds, epochs=a.epochs, strategy=a.strategy, device=a.device,
                descriptor_version=DESCRIPTOR_VERSION, timing={}, labels=str(a.labels) if a.labels else 'synthetic')
     S = Study(a.seasons)
+    rec['crop'] = S.crop
+    if S.crop != 'corn' and not a.labels:
+        ap.error('Supply --labels for measured yields. The synthetic example is for maize only.')
     C = S.cases
 
     # yields (synthetic unless --labels); the target season's labels are held out of every fit
@@ -183,7 +189,7 @@ def main():
     target_fit, gt_fit = np.where(hold, np.nan, target).astype(np.float32), gt & ~hold
     np.savez_compressed(a.out / 'yield_history.npz', target=target_fit, gt_valid=gt_fit)
     np.savez_compressed(a.out / 'yield_target_heldout.npz', pixels=tp, target=target[tp], gt_valid=gt[tp])
-    rec['timing']['synthetic'] = round(time.time() - t_all, 1)
+    rec['timing']['labels' if a.labels else 'synthetic'] = round(time.time() - t_all, 1)
 
     # cutoffs from all queries, labelled or not
     table = selection.cutoff_table(C[['year', 'stage', 'decision_ms']])
@@ -197,6 +203,7 @@ def main():
                         strategy=a.strategy)
     rec['timing']['base'] = round(time.time() - t0, 1)
 
+    print('  Building the historical residual bank and fitting RPT...', file=sys.stderr, flush=True)
     # 2. RPT database: residual bank of the in-season cases with out-of-sample predictions, references, embeddings, geometry
     t0 = time.time()
     B = C[C.stage.isin(STAGES) & C.case_id.isin(pred)].reset_index(drop=True)
@@ -229,6 +236,7 @@ def main():
     SM = pd.concat(sums, ignore_index=True).astype(float).set_index('row').reindex(range(len(B)))
     rec['timing']['rpt'] = round(time.time() - t0, 1)
 
+    print('  Fitting field-wide offsets and selecting correction strengths...', file=sys.stderr, flush=True)
     # 3. G, K, TESSERA readout, strengths and alpha (in-season phase cutoffs)
     t0 = time.time()
     m6 = np.column_stack([M.n, M.sr, M.srr] + [SM[k].fillna(0).to_numpy() for k in ('sS', 'srS', 'sSS')]).astype(float)
@@ -257,14 +265,14 @@ def main():
     rec['timing']['correction'] = round(time.time() - t0, 1)
     tm = model_io.save(a.out / 'model', a.target, STAGES, [MODEL], coef[coef.year == a.target], choice[a.target],
                        decision.ALPHAS[alpha[a.target]], env_models.get(a.target), ro_models, rpt_models.get(a.target))
-    write_descriptor_version(a.out / 'model')
+    write_descriptor_version(a.out / 'model', S.crop)
     rec['choices'] = {int(T): dict(gamma=v[0], beta=v[1], kappa=v[2], alpha=float(decision.ALPHAS[alpha[T]]),
                                    G_fitted=bool(np.isfinite(G[X.year == T]).any()),
                                    Cal_fitted=bool(np.isfinite(Cal[X.year == T]).any()),
                                    readout_cases=int(np.isfinite(rhat[X.year == T]).sum()), cases=int((X.year == T).sum()))
                       for T, v in choice.items()}
 
-    # 4. predictions and evaluation (the target season's synthetic labels are read only here)
+    # 4. predictions and evaluation (the target season's labels are read only here)
     truth = target.copy()
     pix_rows = []
     for i, r in enumerate(X.itertuples()):

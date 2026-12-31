@@ -33,11 +33,14 @@ def main():
     ap.add_argument('--check', type=Path)
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     a = ap.parse_args()
-    check_descriptor_version(a.model, 'model')
-    check_descriptor_version(a.database, 'RPT database')
+    crop = check_descriptor_version(a.model, 'model')
+    if check_descriptor_version(a.database, 'RPT database') != crop:
+        raise ValueError('The model and RPT database must use the same crop.')
     M = model_io.load(a.model)
     cfg = M['config']
     S = Study([a.season])
+    if S.crop != crop:
+        raise ValueError(f'Expected a {crop} season, got {S.crop}.')
     X = S.cases[S.cases.stage.isin(STAGES)].reset_index(drop=True)
     if X.empty or not (X.year == cfg['target_year']).all():
         raise ValueError('The season must match the fitted target harvest year')

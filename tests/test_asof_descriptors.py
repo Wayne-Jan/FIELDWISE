@@ -14,6 +14,7 @@ from fieldwise.base.data import DATE_PAD
 from fieldwise.tutorial import descriptors as D
 from fieldwise.tutorial import infer as tutorial_infer
 from fieldwise.tutorial import run as tutorial_run
+from fieldwise.tutorial.study import Study, season_crop
 
 DAY = D.DAY
 
@@ -99,6 +100,16 @@ def make_fixture(prefix='f0', i1_harvest=15, w1_harvest=15, vi_scale=1.0, temp_o
 
 
 class TestAsOfDescriptors(unittest.TestCase):
+    def test_crop_identity(self):
+        self.assertEqual(season_crop(pd.DataFrame({'year': [2021]})), 'corn')
+        self.assertEqual(season_crop(pd.DataFrame({'crop': ['wheat', 'wheat']})), 'wheat')
+        with self.assertRaisesRegex(ValueError, 'one supported crop'):
+            season_crop(pd.DataFrame({'crop': ['corn', 'wheat']}))
+        with mock.patch('fieldwise.tutorial.study.Season', side_effect=[types.SimpleNamespace(crop=c)
+                                                                       for c in ('wheat', 'corn')]):
+            with self.assertRaisesRegex(ValueError, 'one crop'):
+                Study(['first', 'second'])
+
     def test_expected_ratios_counts_and_nonzero_offsets(self):
         season, cases = make_fixture(i1_harvest=24, w1_harvest=26)
         df = pd.DataFrame(D.field_season(season, cases, crop='corn')).set_index('case_id')
@@ -240,6 +251,7 @@ class TestAsOfDescriptors(unittest.TestCase):
             bank = fb.Bank(B.copy(), np.array([0, 0, 1, 1], np.int64), np.array([0, 1, 2, 3], np.int64),
                            np.ones(4, np.float32), np.ones(4, np.float32), np.ones(4, bool))
             S = types.SimpleNamespace(
+                crop='wheat',
                 emb_index=pd.DataFrame(dict(case_id=['c1', 'c2'], row_start=[0, 2], n_pixels=[2, 2])),
                 emb=np.ones((4, 3), np.float16),
                 lon=np.zeros(4),
@@ -255,11 +267,21 @@ class TestAsOfDescriptors(unittest.TestCase):
             tutorial_run.save_database(fresh_db, bank, B, S, Q, 2022)
             meta = json.loads((fresh_db / tutorial_run.DB_META).read_text())
             self.assertEqual(meta['descriptor_version'], D.DESCRIPTOR_VERSION)
-            tutorial_run.check_descriptor_version(fresh_db, 'RPT database')
+            self.assertEqual(tutorial_run.check_descriptor_version(fresh_db, 'RPT database'), 'wheat')
 
             good_model = root / 'good_model'
             good_model.mkdir()
             tutorial_run.write_descriptor_version(good_model)
+            with mock.patch('sys.argv', ['infer', '--model', str(good_model), '--database', str(fresh_db),
+                                         '--season', 'unused', '--out', str(root / 'wrong_crop')]):
+                with self.assertRaisesRegex(ValueError, 'same crop'):
+                    tutorial_infer.main()
+            # Models from the Tainan release predate the crop field.
+            path = good_model / tutorial_run.DB_META
+            previous = json.loads(path.read_text())
+            previous.pop('crop')
+            path.write_text(json.dumps(previous))
+            self.assertEqual(tutorial_run.check_descriptor_version(good_model, 'model'), 'corn')
             legacy_model = root / 'legacy_model'
             legacy_model.mkdir()
 

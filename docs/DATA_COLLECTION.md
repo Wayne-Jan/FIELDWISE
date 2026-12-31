@@ -32,7 +32,8 @@ the decision is made at C = E + 6 days. A product observation is usable when it 
 
 ## 3. Products
 
-The tutorial samples soil and terrain at pixel centres. The study used cubic B-spline interpolation for these inputs.
+The maize collection example samples soil and terrain at pixel centres. The Swiss archive uses prepared
+wheat inputs with interpolated soil and terrain features. The study used cubic B-spline interpolation.
 The `fm` step collects pre-season Sentinel-2 L2A. The `base` step already supplies in-season L2A.
 The `rtc-pre` and `rtc` steps supply Sentinel-1 for the respective periods.
 

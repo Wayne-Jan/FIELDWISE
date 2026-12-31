@@ -17,7 +17,7 @@ import pandas as pd
 
 from .. import weather
 from ..fm import DIM, MODEL, WEIGHTS_SHA256, WINDOWS
-from .descriptors import season_descriptors
+from .descriptors import TBASE, season_descriptors
 from ..schedule import DAY_MS, LABEL_DELAY_DAYS
 
 NAMED = ('E1_total', 'E1_14d', 'E2_total', 'E2_14d', 'E4_cum_precip', 'E3_theta_last7', 'E3_theta_min', 'lst_day_14',
@@ -50,6 +50,16 @@ def load_tessera(folder, cases):
     return dict(zip(ids, selected)), index, pixels
 
 
+def season_crop(cases):
+    """Older Tainan bundles only support maize. Never combine crop-specific descriptors."""
+    if 'crop' not in cases:
+        return 'corn'
+    crops = cases.crop.unique()
+    if len(crops) != 1 or crops[0] not in TBASE:
+        raise ValueError(f'Expected one supported crop per season, got {list(crops)}')
+    return crops[0]
+
+
 class Season:
     """Base inputs of one collected season, read like inputs.Prepared."""
 
@@ -57,9 +67,10 @@ class Season:
         d = self.folder = Path(folder)
         b = d / 'collect/base_inputs'
         self.cases = pd.read_parquet(b / 'CASES.parquet')
-        with np.load(b / 'corn_static.npz') as z:
+        self.crop = season_crop(self.cases)
+        with np.load(b / f'{self.crop}_static.npz') as z:
             self.soil, self.dem, self.fid, self.pix0 = z['soil'], z['dem'], z['fid'], z['pix0']
-        with np.load(b / 'corn_grid.npz') as z:
+        with np.load(b / f'{self.crop}_grid.npz') as z:
             key = pd.DataFrame(dict(field=np.repeat(z['fid'] - 900_000, np.diff(z['pix0'])), row=z['row'], col=z['col']))
         px = pd.read_parquet(d / 'collect/fields/PIXELS.parquet')
         ll = key.merge(px[['field', 'row', 'col', 'lon', 'lat']], on=['field', 'row', 'col'], how='left', validate='one_to_one')
@@ -69,7 +80,7 @@ class Season:
         self.w_start, self.w_day, self.w_val = w['w_start'], w['day'], w['values']
         self.img_start, self.img_day, self.img_off = w['img_start'], w['img_day'], w['img_offset']
         self.pack = pd.read_parquet(b / 's2_pack/PACK_INDEX.parquet').set_index('fid')
-        self.V, self.S, self.K = (np.load(b / f's2_pack/corn_{n}.npy', mmap_mode='r') for n in ('vals', 'scl', 'ok'))
+        self.V, self.S, self.K = (np.load(b / f's2_pack/{self.crop}_{n}.npy', mmap_mode='r') for n in ('vals', 'scl', 'ok'))
         self.fields = (pd.read_parquet(d / 'collect/fields/FIELDS.parquet').assign(fid=lambda f: 900_000 + f.field)
                        .set_index('fid'))
 
@@ -96,6 +107,9 @@ class Study:
 
     def __init__(self, folders):
         self.seasons = [Season(f) for f in folders]
+        self.crop = self.seasons[0].crop
+        if any(s.crop != self.crop for s in self.seasons):
+            raise ValueError('Use seasons of one crop per tutorial run.')
         offs = np.cumsum([0] + [len(s.soil) for s in self.seasons])
         parts, fs_parts, daily, fs_off = [], [], [], 0
         named, q, means, emb, index = [], [], {}, [], []
@@ -115,7 +129,8 @@ class Study:
             daily.append(weather.daily_quantities(np.load(g / 'X.npy', mmap_mode='r'),
                                                   json.loads((g / 'PACK.json').read_text())['bands']))
             fs_off += len(fs)
-            E = pd.read_parquet(g / 'E_TAIWAN.parquet').join(pd.read_parquet(g / 'LST_TAIWAN.parquet'))
+            suffix = '' if (g / 'E.parquet').exists() else '_TAIWAN'
+            E = pd.read_parquet(g / f'E{suffix}.parquet').join(pd.read_parquet(g / f'LST{suffix}.parquet'))
             named.append(E.reindex(c.case_id)[list(NAMED)])
             vectors, ix, pixels = load_tessera(s.folder / 'encode', c)
             if means.keys() & vectors.keys():
@@ -124,7 +139,7 @@ class Study:
             emb.append(pixels)
             index.append(ix.assign(row_start=ix.row_start + row0))
             row0 += len(emb[-1])
-            q.append(season_descriptors(s))
+            q.append(season_descriptors(s, crop=self.crop))
             parts.append(c)
         self.cases = pd.concat(parts, ignore_index=True)
         self.soil = np.concatenate([s.soil for s in self.seasons]).astype(np.float32)

@@ -1,0 +1,3 @@
+examples/swiss/run.sh text eol=lf
+examples/swiss/SHA256SUMS text eol=lf
+examples/swiss/inputs.tar.xz binary

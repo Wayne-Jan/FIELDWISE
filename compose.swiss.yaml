@@ -1,0 +1,12 @@
+services:
+  swiss:
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cpu
+    init: true
+    network_mode: none
+    volumes:
+      - ./examples/swiss:/demo:ro
+      - ${FIELDWISE_OUTPUT:-./out/swiss}:/out
+    command: ["sh", "/demo/run.sh"]

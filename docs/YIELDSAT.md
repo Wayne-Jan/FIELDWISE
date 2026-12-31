@@ -5,8 +5,8 @@ also links to the form under **Dataset**. Choose **Flexible Format**, which prov
 and season. The 24-step ML-ready Xarray product has a different layout.
 
 This CPU example reads the files directly, fits a simple yield predictor and passes its out-of-sample forecasts
-to [`fieldwise.correct_pixels`](../fieldwise/pipeline.py). It uses actual historical yields. You can try the
-[separate Tainan tutorial](../README.md#quick-start-end-to-end-tutorial) with synthetic yields while waiting for access.
+to [`fieldwise.correct_pixels`](../fieldwise/pipeline.py). It uses actual historical yields. The [Swiss winter wheat Quick Start](../README.md#quick-start-swiss-winter-wheat)
+uses measured yields without requiring YieldSAT. The [Tainan tutorial](TAINAN.md) uses synthetic yields.
 
 ## 1. Unpack the data
 
