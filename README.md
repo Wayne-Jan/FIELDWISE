@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/images/logo.png" width="238" alt="FieldWise">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo.png" width="238" alt="FieldWise">
+  </picture>
 </p>
 
 <p align="center"><strong>Two-scale correction of in-season yield maps</strong></p>
