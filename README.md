@@ -217,7 +217,7 @@ To [fit FieldWise](fieldwise/tutorial/run.py), list the season folders in chrono
 with `--labels`. For [inference](fieldwise/tutorial/infer.py), use the model and residual database from
 the same run. The target season needs no measured yields.
 
-## Citation, data and licences
+## Citation, data and licenses
 
 - **Paper:** *FieldWise: Two-scale correction of in-season yield maps using historical forecast errors* (manuscript in
   preparation). To cite the software, see [`CITATION.cff`](CITATION.cff).
@@ -226,8 +226,8 @@ the same run. The target season needs no measured yields.
 - **Study data:** the study uses [YieldSAT](https://yieldsat.github.io/) (Miranda et al., 2026).
   [Apply for access through the official request form](https://forms.office.com/e/VzgL85A3x8).
   DFKI manages access. Obtain the original field records and yield maps directly from the provider.
-- **Encoder:** please cite TESSERA (Feng et al., 2026) and [TESSERA v2](https://doi.org/10.48550/arXiv.2607.03949). See [versions and licences](docs/FOUNDATION_MODELS.md#versions-and-licences).
-- **Licences:** The code is available under the [MIT license](LICENSE). The demo inputs retain their providers’ terms (see `NOTICE.md` in each archive).
+- **Encoder:** please cite TESSERA (Feng et al., 2026) and [TESSERA v2](https://doi.org/10.48550/arXiv.2607.03949). See [versions and licenses](docs/FOUNDATION_MODELS.md#versions-and-licenses).
+- **Licenses:** The code is available under the [MIT license](LICENSE). The [Swiss tutorial data](examples/swiss/NOTICE.md) are subject to the providers’ terms.
 
 <details>
 <summary>References</summary>

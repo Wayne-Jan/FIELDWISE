@@ -9,7 +9,7 @@ units and timing rules, and `fieldwise/validate.py` checks them.
 ## 1. Fields and service pixels
 
 - **Field boundaries.** Your own boundaries, or public parcels such as OpenStreetMap `landuse=farmland` polygons (ODbL: keep
-  the attribution and share derived boundaries under the same licence).
+  the attribution and share derived boundaries under the same license).
 - **Service pixels.** A 10 m grid in the local UTM zone; a pixel belongs to a field when its centre falls inside the field.
   Every product is sampled at these pixel centres.
 - **Sowing and harvest dates.** From farm records when available. Otherwise they can be estimated from Sentinel-2 NDVI
@@ -68,7 +68,7 @@ Yield maps let you fit models for your region and turn on within-field correctio
 - A season's map can serve as a reference only after its labels are available (harvest + 30 days) and only for later
   seasons.
 
-YieldSAT (Miranda et al., 2026) provides such maps for Argentina, Brazil, Uruguay and Germany under its own licence; request
+YieldSAT (Miranda et al., 2026) provides such maps for Argentina, Brazil, Uruguay and Germany under its own license. Request
 access at https://yieldsat.github.io/.
 
 ## 5. Attribution

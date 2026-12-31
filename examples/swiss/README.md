@@ -91,4 +91,4 @@ in each field's weather file as a proxy. For the two 2021 fields, only the first
 thresholds produced eligible forecasts before that date. This example tests the workflow
 within one farm. It does not establish performance on new farms.
 
-[Input formats and timing](../../docs/INPUTS.md#12-tutorial-files) · [Tainan synthetic example](../../docs/TAINAN.md)
+[Input formats and timing](../../docs/INPUTS.md#12-tutorial-files)

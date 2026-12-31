@@ -8,8 +8,8 @@ Sentinel-2 using spectral indices and neural networks: Dataset and code for the 
 [ETH Zurich, version 1.0](https://doi.org/10.3929/ethz-b-000581023).
 The observations and adaptations of those data, including the harvest maps in the example
 figures, are provided under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
-Credit the authors, link to the source and licence, and identify changes when sharing.
-The repository's MIT licence applies to the software.
+Credit the authors, link to the source and license, and identify changes when sharing.
+The repository's MIT license applies to the software.
 
 FieldWise selects the 19 winter wheat field-seasons on one Swiss farm from 2017 to 2021.
 The archive aligns measured yields in t/ha and public observations to a 10 m grid for each

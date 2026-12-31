@@ -26,7 +26,7 @@ current forecast cutoff. At τ1 the last two views share one encoding. Each fiel
 See [data collection](DATA_COLLECTION.md), [cache layout](INPUTS.md#10-field-mean-embeddings-for-the-readout)
 and the [encoding command](../README.md#build-your-own-region-from-earth-engine).
 
-## Versions and licences
+## Versions and licenses
 
 The [encoding image](../Dockerfile.encode) downloads the official implementation and checkpoint at pinned revisions.
 

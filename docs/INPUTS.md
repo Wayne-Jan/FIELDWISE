@@ -219,7 +219,7 @@ What each step writes:
 The tutorial uses the Transformer and TESSERA Nano for one crop at a time. The collection example prepares maize.
 The [Swiss tutorial](../examples/swiss/README.md) uses measured yields. Each harvest year has
 `collect/base_inputs/wheat_{static,grid}.npz`, `s2_pack/wheat_*.npy` under the same directory and
-`collect/g_inputs/{E,LST}.parquet`. The [Tainan example](TAINAN.md) keeps its sowing-year folders,
+`collect/g_inputs/{E,LST}.parquet`. Legacy Tainan inputs use sowing-year folders,
 `corn_` files and `{E,LST}_TAIWAN.parquet`. The paper also evaluates the 3D-LSTM.
 
 Use a fresh `--out` folder when refitting. Pair the model and database from that run. Both `metadata.json` files

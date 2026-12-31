@@ -1,6 +1,10 @@
-# Tainan tutorial with synthetic yields
+# Archived Tainan tutorial with synthetic yields
 
 [Swiss winter wheat with measured yields](../README.md#quick-start-swiss-winter-wheat) · [FieldWise](../README.md)
+
+> The Tainan input archive is no longer available for download. To run this example, place your existing copy of
+> `fieldwise_tainan_demo_v1.tar.gz` in the repository root. For a complete example with downloadable inputs,
+> use the [Swiss winter wheat Quick Start](../README.md#quick-start-swiss-winter-wheat).
 
 This example uses **synthetic yields** and public Earth observations for ten areas near Tainan, Taiwan.
 It uses maize settings. The crop in the images has not been verified. No YieldSAT access or Earth Engine
@@ -12,7 +16,7 @@ account is required. The tutorial fits the models on earlier seasons and holds o
 *Expected output in `out/figures/inference.png`.* The second map shows the local adjustment in t/ha.
 The field-wide offset was zero in this run, so the RPT and FieldWise maps coincide.
 
-The [demo archive](https://github.com/Wayne-Jan/FIELDWISE/releases/tag/demo-data-v1) includes precomputed
+The original archive contains precomputed
 embeddings for seven seasons. Folders use sowing years, so folder `2025` corresponds to harvest year `2026`.
 
 Run the commands from the root of your FieldWise checkout. They use Docker with an NVIDIA GPU and the NVIDIA Container Toolkit. On CPU,
@@ -23,8 +27,7 @@ longer on CPU. The [YieldSAT starter](YIELDSAT.md) is a smaller CPU example.
 docker build -t fieldwise .
 docker run --rm --init fieldwise python -m unittest discover -s tests     # unit, pipeline and leakage tests
 
-# demo inputs, 44 MB
-curl -fLO https://github.com/Wayne-Jan/FIELDWISE/releases/download/demo-data-v1/fieldwise_tainan_demo_v1.tar.gz
+# Extract your local copy of the original inputs
 tar -xzf fieldwise_tainan_demo_v1.tar.gz
 mkdir -p out
 
@@ -47,7 +50,7 @@ epochs for Base training. The study used five seeds and up to 55 epochs
 <details>
 <summary>Upgrading from an earlier tutorial</summary>
 
-The existing demo archive works unchanged. The reader selects `tessera_nano` by name, validates the checkpoint
+The original input archive works unchanged. The reader selects `tessera_nano` by name, validates the checkpoint
 and ignores other encoders in legacy caches. Refit in a **fresh** output directory. Use the model and RPT database
 from the same run. Older fitted artifacts lack the single-encoder metadata. The [input guide](INPUTS.md#12-tutorial-files)
 describes the checks. Retrieval ratios still use only the season through the forecast cutoff.
