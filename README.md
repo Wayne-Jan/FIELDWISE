@@ -1,6 +1,6 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-on-white.svg">
     <img src="docs/images/logo.png" width="238" alt="FieldWise">
   </picture>
 </p>
